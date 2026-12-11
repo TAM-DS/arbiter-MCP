@@ -1,0 +1,8 @@
+# Copy to arbiter.toml and fill in your frontier model's CURRENT published rates.
+# Arbiter ships without prices on purpose: a default would quietly go stale.
+# Until this file exists, savings are reported in tokens and the dollar line is null.
+
+[frontier]
+model = "your-frontier-model"
+input_per_mtok = 0.0    # USD per million input tokens
+output_per_mtok = 0.0   # USD per million output tokens
