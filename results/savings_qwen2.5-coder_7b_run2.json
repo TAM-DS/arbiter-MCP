@@ -1,0 +1,454 @@
+{
+  "source": "live_qwen2.5-coder_7b_run2.json",
+  "model": "qwen2.5-coder:7b",
+  "token_estimate": "4 characters per token, same as Arbiter",
+  "rates": null,
+  "all_subtasks": {
+    "subtasks": 40,
+    "local": 23,
+    "output_tokens_avoided": 1891,
+    "handoff_tokens": 10980,
+    "net_output_tokens": -9089,
+    "net_positive_local": 13,
+    "est_net_cost": null
+  },
+  "local_only": {
+    "subtasks": 23,
+    "local": 23,
+    "output_tokens_avoided": 1891,
+    "handoff_tokens": 5542,
+    "net_output_tokens": -3651,
+    "net_positive_local": 13,
+    "est_net_cost": null
+  },
+  "large_payload_threshold_tokens": 1000,
+  "local_small_payload": {
+    "subtasks": 22,
+    "local": 22,
+    "output_tokens_avoided": 1731,
+    "handoff_tokens": 457,
+    "net_output_tokens": 1274,
+    "net_positive_local": 13,
+    "est_net_cost": null
+  },
+  "local_large_payload": {
+    "subtasks": 1,
+    "local": 1,
+    "output_tokens_avoided": 160,
+    "handoff_tokens": 5085,
+    "net_output_tokens": -4925,
+    "net_positive_local": 0,
+    "est_net_cost": null
+  },
+  "kept_or_rejected": {
+    "subtasks": 17,
+    "local": 0,
+    "output_tokens_avoided": 0,
+    "handoff_tokens": 5438,
+    "net_output_tokens": -5438,
+    "net_positive_local": 0,
+    "est_net_cost": null
+  },
+  "rows": [
+    {
+      "id": "t01",
+      "decision": "local",
+      "kind": "unit_tests",
+      "payload_tokens": 17,
+      "handoff_tokens": 26,
+      "output_tokens_avoided": 185,
+      "net_output_tokens": 159,
+      "est_net_cost": null
+    },
+    {
+      "id": "t02",
+      "decision": "local",
+      "kind": "docstring",
+      "payload_tokens": 27,
+      "handoff_tokens": 36,
+      "output_tokens_avoided": 141,
+      "net_output_tokens": 105,
+      "est_net_cost": null
+    },
+    {
+      "id": "t03",
+      "decision": "host",
+      "kind": "type_hints",
+      "payload_tokens": 17,
+      "handoff_tokens": 25,
+      "output_tokens_avoided": 0,
+      "net_output_tokens": -25,
+      "est_net_cost": null
+    },
+    {
+      "id": "t04",
+      "decision": "local",
+      "kind": "rename",
+      "payload_tokens": 27,
+      "handoff_tokens": 37,
+      "output_tokens_avoided": 29,
+      "net_output_tokens": -8,
+      "est_net_cost": null
+    },
+    {
+      "id": "t05",
+      "decision": "local",
+      "kind": "commit_message",
+      "payload_tokens": 6,
+      "handoff_tokens": 15,
+      "output_tokens_avoided": 17,
+      "net_output_tokens": 2,
+      "est_net_cost": null
+    },
+    {
+      "id": "t06",
+      "decision": "local",
+      "kind": "convert",
+      "payload_tokens": 9,
+      "handoff_tokens": 16,
+      "output_tokens_avoided": 7,
+      "net_output_tokens": -9,
+      "est_net_cost": null
+    },
+    {
+      "id": "t07",
+      "decision": "local",
+      "kind": "format",
+      "payload_tokens": 6,
+      "handoff_tokens": 13,
+      "output_tokens_avoided": 9,
+      "net_output_tokens": -4,
+      "est_net_cost": null
+    },
+    {
+      "id": "t08",
+      "decision": "local",
+      "kind": null,
+      "payload_tokens": 0,
+      "handoff_tokens": 9,
+      "output_tokens_avoided": 153,
+      "net_output_tokens": 144,
+      "est_net_cost": null
+    },
+    {
+      "id": "t09",
+      "decision": "local",
+      "kind": "unit_tests",
+      "payload_tokens": 27,
+      "handoff_tokens": 34,
+      "output_tokens_avoided": 103,
+      "net_output_tokens": 69,
+      "est_net_cost": null
+    },
+    {
+      "id": "t10",
+      "decision": "local",
+      "kind": "comments",
+      "payload_tokens": 17,
+      "handoff_tokens": 26,
+      "output_tokens_avoided": 51,
+      "net_output_tokens": 25,
+      "est_net_cost": null
+    },
+    {
+      "id": "t11",
+      "decision": "local",
+      "kind": "summarize",
+      "payload_tokens": 27,
+      "handoff_tokens": 35,
+      "output_tokens_avoided": 22,
+      "net_output_tokens": -13,
+      "est_net_cost": null
+    },
+    {
+      "id": "t12",
+      "decision": "local",
+      "kind": "regex",
+      "payload_tokens": 0,
+      "handoff_tokens": 11,
+      "output_tokens_avoided": 162,
+      "net_output_tokens": 151,
+      "est_net_cost": null
+    },
+    {
+      "id": "t13",
+      "decision": "local",
+      "kind": null,
+      "payload_tokens": 17,
+      "handoff_tokens": 29,
+      "output_tokens_avoided": 11,
+      "net_output_tokens": -18,
+      "est_net_cost": null
+    },
+    {
+      "id": "t14",
+      "decision": "local",
+      "kind": "sql",
+      "payload_tokens": 0,
+      "handoff_tokens": 12,
+      "output_tokens_avoided": 284,
+      "net_output_tokens": 272,
+      "est_net_cost": null
+    },
+    {
+      "id": "t15",
+      "decision": "local",
+      "kind": "boilerplate",
+      "payload_tokens": 0,
+      "handoff_tokens": 15,
+      "output_tokens_avoided": 26,
+      "net_output_tokens": 11,
+      "est_net_cost": null
+    },
+    {
+      "id": "t16",
+      "decision": "local",
+      "kind": null,
+      "payload_tokens": 17,
+      "handoff_tokens": 24,
+      "output_tokens_avoided": 34,
+      "net_output_tokens": 10,
+      "est_net_cost": null
+    },
+    {
+      "id": "t17",
+      "decision": "local",
+      "kind": null,
+      "payload_tokens": 6,
+      "handoff_tokens": 18,
+      "output_tokens_avoided": 9,
+      "net_output_tokens": -9,
+      "est_net_cost": null
+    },
+    {
+      "id": "t18",
+      "decision": "local",
+      "kind": null,
+      "payload_tokens": 0,
+      "handoff_tokens": 11,
+      "output_tokens_avoided": 99,
+      "net_output_tokens": 88,
+      "est_net_cost": null
+    },
+    {
+      "id": "t19",
+      "decision": "host",
+      "kind": null,
+      "payload_tokens": 27,
+      "handoff_tokens": 41,
+      "output_tokens_avoided": 0,
+      "net_output_tokens": -41,
+      "est_net_cost": null
+    },
+    {
+      "id": "t20",
+      "decision": "host",
+      "kind": null,
+      "payload_tokens": 0,
+      "handoff_tokens": 13,
+      "output_tokens_avoided": 0,
+      "net_output_tokens": -13,
+      "est_net_cost": null
+    },
+    {
+      "id": "t21",
+      "decision": "host",
+      "kind": "refactor",
+      "payload_tokens": 0,
+      "handoff_tokens": 16,
+      "output_tokens_avoided": 0,
+      "net_output_tokens": -16,
+      "est_net_cost": null
+    },
+    {
+      "id": "t22",
+      "decision": "host",
+      "kind": null,
+      "payload_tokens": 27,
+      "handoff_tokens": 39,
+      "output_tokens_avoided": 0,
+      "net_output_tokens": -39,
+      "est_net_cost": null
+    },
+    {
+      "id": "t23",
+      "decision": "host",
+      "kind": null,
+      "payload_tokens": 0,
+      "handoff_tokens": 15,
+      "output_tokens_avoided": 0,
+      "net_output_tokens": -15,
+      "est_net_cost": null
+    },
+    {
+      "id": "t24",
+      "decision": "host",
+      "kind": null,
+      "payload_tokens": 5,
+      "handoff_tokens": 17,
+      "output_tokens_avoided": 0,
+      "net_output_tokens": -17,
+      "est_net_cost": null
+    },
+    {
+      "id": "t25",
+      "decision": "host",
+      "kind": null,
+      "payload_tokens": 27,
+      "handoff_tokens": 37,
+      "output_tokens_avoided": 0,
+      "net_output_tokens": -37,
+      "est_net_cost": null
+    },
+    {
+      "id": "t26",
+      "decision": "host",
+      "kind": null,
+      "payload_tokens": 0,
+      "handoff_tokens": 11,
+      "output_tokens_avoided": 0,
+      "net_output_tokens": -11,
+      "est_net_cost": null
+    },
+    {
+      "id": "t27",
+      "decision": "host",
+      "kind": null,
+      "payload_tokens": 0,
+      "handoff_tokens": 17,
+      "output_tokens_avoided": 0,
+      "net_output_tokens": -17,
+      "est_net_cost": null
+    },
+    {
+      "id": "t28",
+      "decision": "host",
+      "kind": "unit_tests",
+      "payload_tokens": 27,
+      "handoff_tokens": 41,
+      "output_tokens_avoided": 0,
+      "net_output_tokens": -41,
+      "est_net_cost": null
+    },
+    {
+      "id": "t29",
+      "decision": "host",
+      "kind": null,
+      "payload_tokens": 0,
+      "handoff_tokens": 9,
+      "output_tokens_avoided": 0,
+      "net_output_tokens": -9,
+      "est_net_cost": null
+    },
+    {
+      "id": "t30",
+      "decision": "local",
+      "kind": null,
+      "payload_tokens": 0,
+      "handoff_tokens": 14,
+      "output_tokens_avoided": 282,
+      "net_output_tokens": 268,
+      "est_net_cost": null
+    },
+    {
+      "id": "t31",
+      "decision": "local",
+      "kind": "unit_tests",
+      "payload_tokens": 5075,
+      "handoff_tokens": 5085,
+      "output_tokens_avoided": 160,
+      "net_output_tokens": -4925,
+      "est_net_cost": null
+    },
+    {
+      "id": "t32",
+      "decision": "host",
+      "kind": "docstring",
+      "payload_tokens": 5075,
+      "handoff_tokens": 5082,
+      "output_tokens_avoided": 0,
+      "net_output_tokens": -5082,
+      "est_net_cost": null
+    },
+    {
+      "id": "t33",
+      "decision": "host",
+      "kind": "unit_tests",
+      "payload_tokens": 18,
+      "handoff_tokens": 27,
+      "output_tokens_avoided": 0,
+      "net_output_tokens": -27,
+      "est_net_cost": null
+    },
+    {
+      "id": "t34",
+      "decision": "host",
+      "kind": "type_hints",
+      "payload_tokens": 13,
+      "handoff_tokens": 17,
+      "output_tokens_avoided": 0,
+      "net_output_tokens": -17,
+      "est_net_cost": null
+    },
+    {
+      "id": "t35",
+      "decision": "host",
+      "kind": null,
+      "payload_tokens": 8,
+      "handoff_tokens": 15,
+      "output_tokens_avoided": 0,
+      "net_output_tokens": -15,
+      "est_net_cost": null
+    },
+    {
+      "id": "t36",
+      "decision": "local",
+      "kind": "convert",
+      "payload_tokens": 8,
+      "handoff_tokens": 15,
+      "output_tokens_avoided": 6,
+      "net_output_tokens": -9,
+      "est_net_cost": null
+    },
+    {
+      "id": "t37",
+      "decision": "host",
+      "kind": null,
+      "payload_tokens": 8,
+      "handoff_tokens": 16,
+      "output_tokens_avoided": 0,
+      "net_output_tokens": -16,
+      "est_net_cost": null
+    },
+    {
+      "id": "t38",
+      "decision": "local",
+      "kind": "commit_message",
+      "payload_tokens": 12,
+      "handoff_tokens": 18,
+      "output_tokens_avoided": 8,
+      "net_output_tokens": -10,
+      "est_net_cost": null
+    },
+    {
+      "id": "t39",
+      "decision": "local",
+      "kind": "rename",
+      "payload_tokens": 6,
+      "handoff_tokens": 11,
+      "output_tokens_avoided": 6,
+      "net_output_tokens": -5,
+      "est_net_cost": null
+    },
+    {
+      "id": "t40",
+      "decision": "local",
+      "kind": "docstring",
+      "payload_tokens": 24,
+      "handoff_tokens": 32,
+      "output_tokens_avoided": 87,
+      "net_output_tokens": 55,
+      "est_net_cost": null
+    }
+  ]
+}

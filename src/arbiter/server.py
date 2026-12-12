@@ -73,8 +73,9 @@ def classify_subtask(task: str, payload: str = "", kind: str | None = None) -> d
 @mcp.tool(
     description=(
         "Totals from the receipt ledger: subtasks routed locally, kept with the host, "
-        "tokens handled locally, estimated frontier cost avoided (null until rates are "
-        "configured), and whether the hash chain verifies."
+        "tokens handled locally, tokens spent handing subtasks off, frontier cost avoided "
+        "gross and net of the handoff (null until rates are configured), and whether the "
+        "hash chain verifies."
     ),
     annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False),
 )

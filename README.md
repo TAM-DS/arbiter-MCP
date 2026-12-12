@@ -6,7 +6,7 @@ Python MCP server · optional Rust policy gate (PyO3) · local models via Ollama
 
 Arbiter is an MCP server for coding agents such as Claude Code. When the agent has a routine subtask (unit tests, docstrings, type hints, a rename, a commit message), it can hand it to Arbiter. Arbiter decides whether a free model running on your own machine can do the job. If it can, and the output passes validation, the agent gets the result at $0 API spend. If not, Arbiter says so and the agent does the work itself.
 
-Arbiter never calls a paid API. The worst any of its decisions can do is leave the host agent to do the work it would have done anyway.
+Arbiter never calls a paid API. The worst any of its decisions can do is leave the host agent to do the work it would have done anyway, plus the tokens it spent handing the subtask off. That handoff is real, and [it decides whether Arbiter saves anything](#does-it-save-money-net-of-the-handoff).
 
 ```
 host agent ──route_subtask──▶ policy gate ──▶ classifier ──▶ HIGH? ──yes──▶ "host": do it yourself
@@ -23,7 +23,7 @@ host agent ──route_subtask──▶ policy gate ──▶ classifier ──�
                                        hash-chained ledger (metadata only)
 ```
 
-The model proposes a route. Validation decides whether local output is good enough. The host agent and its user decide what happens.
+Arbiter proposes a route. Validation decides whether local output is good enough. The host agent and its user decide what happens.
 
 ## Results
 
@@ -58,6 +58,27 @@ The first run found a real gate bug: JSON-style `"password": "..."` keys slipped
 - The known routing miss: a judgment question with no trigger word.
 
 Results files: [run 1](results/live_qwen2.5-coder_7b_run1.json) · [run 2](results/live_qwen2.5-coder_7b_run2.json).
+
+### Does it save money? Net of the handoff
+
+"$0 API spend" is true of the local model. It isn't the whole bill. To use Arbiter, the host agent writes the task and payload into the tool call, and those are **frontier output tokens**, the expensive kind. Then it reads the result back as input. So the honest question is: did the output the host didn't have to write outweigh what it cost to hand the work off?
+
+Counted on live run 2 with the same 4-characters-per-token estimate Arbiter uses ([`scripts/savings_estimate.py`](scripts/savings_estimate.py), [`results/savings_qwen2.5-coder_7b_run2.json`](results/savings_qwen2.5-coder_7b_run2.json)):
+
+| Live run 2 | Subtasks | Output tokens the host didn't write | Handoff tokens | Net |
+| --- | --- | --- | --- | --- |
+| Local passes, payload under 1,000 tokens | 22 | 1,731 | 457 | **+1,274** |
+| Local pass, ~5,000-token payload (`t31`) | 1 | 160 | 5,085 | **−4,925** |
+| Kept with host or rejected (handoff still paid) | 17 | 0 | 5,438 | **−5,438** |
+| All 40 | 40 | 1,891 | 10,980 | **−9,089** |
+
+**What this says:**
+- **Arbiter pays off when the input is short and the output is long**: unit tests for a small function, scaffolding, regex, SQL. 13 of the 23 local passes saved tokens net.
+- **A large payload sinks it.** Unit tests for a 5,000-token file cost the host about 5,000 tokens to send and saved 160. The 700-function docstring task (`t32`, rejected) cost about as much to send and saved nothing.
+- **Every call pays its handoff, even when the host keeps the work.** In real use the host decides what to send, so this eval, which sends all 40 subtasks, is a worst case for that row.
+- **The volumes here are tiny.** +1,274 net output tokens is cents at any current frontier price. The point of the table is the shape of the result, not the dollar figure.
+
+That's why `savings_report` now reports savings both ways: gross, and net of the handoff on every call. The fix the numbers point to is on the [roadmap](#roadmap): let the host pass a file path instead of the file's contents.
 
 ## Why Rust, and exactly where
 
@@ -97,7 +118,7 @@ Known limitation, shared by both engines: the card-number rule allows spaces and
 | --- | --- | --- |
 | `route_subtask` | Gate, classify, try the local model, validate, return `local` with output or `host` with a reason | One receipt |
 | `classify_subtask` | Preview the decision and the gate's findings without running anything | Nothing |
-| `savings_report` | Totals: routed locally, kept with host, local tokens, estimated cost avoided, whether the ledger verifies | Nothing |
+| `savings_report` | Totals: routed locally, kept with host, local tokens, handoff tokens, cost avoided gross and net of the handoff, whether the ledger verifies | Nothing |
 
 ## Design decisions
 
@@ -106,6 +127,7 @@ Known limitation, shared by both engines: the card-number rule allows spaces and
 - **Local means local.** The executor refuses any host that isn't a loopback address, so a misconfigured URL can't send a payload off the machine.
 - **The gate flags; it doesn't pretend.** The host agent has already seen the payload. The gate labels sensitive content, adds a "do not forward" advisory and keeps matched text out of every receipt. That is what will matter once a remote tier exists.
 - **No default prices.** Rates change, and a default would quietly go stale. Savings stay `null` until you put your provider's current published rates in `arbiter.toml` (see [`arbiter.example.toml`](arbiter.example.toml)). Token counts are always reported.
+- **Savings are counted net, not just gross.** Every receipt records the handoff tokens the host spent calling Arbiter, including calls that end with `host`. A saving that ignores what it cost to get it isn't a saving.
 - **Receipts are tamper-evident.** Each ledger line carries the hash of the line before it. Payloads are stored only as SHA-256 digests.
 
 ## What is and is not tested
@@ -124,13 +146,14 @@ Known limitation, shared by both engines: the card-number rule allows spaces and
 | The new checks catch the failures from live run 1 | `scripts/rescore_live.py`: 21/28, 6 of 8 caught |
 | Live run 2 with the new checks | 23/28; 5 of 5 rejections justified; 3 problems passed ([`docs/eval-log.md`](docs/eval-log.md)) |
 | Receipts never store the payload or a matched secret | `tests/test_router.py` |
+| Every call records its handoff; net savings charge it, and a host decision is a net cost | `tests/test_router.py`, `tests/test_savings.py`, `tests/test_ledger.py` |
 | Editing or deleting a ledger entry is detected | `tests/test_ledger.py` |
 | Remote executor hosts are refused | `tests/test_validate_executor.py` |
 | Validation does not execute code | `tests/test_validate_executor.py` |
 | Works end to end over MCP stdio | Run by hand with the MCP Python client. **No automated test yet.** |
 | Local-model output quality | Two live runs, every output hand-reviewed. **Not in CI**: it needs a local model. |
 
-72 Python tests and 5 Rust tests, all offline. CI runs the Python suite on 3.11–3.13. A separate job builds the Rust gate, runs `cargo fmt`, `clippy -D warnings` and `cargo test`, then reruns the full Python suite on the Rust engine with parity required.
+80 Python tests and 5 Rust tests, all offline. CI runs the Python suite on 3.11–3.13. A separate job builds the Rust gate, runs `cargo fmt`, `clippy -D warnings` and `cargo test`, then reruns the full Python suite on the Rust engine with parity required.
 
 ## Quick start
 
@@ -142,6 +165,7 @@ ollama pull qwen2.5-coder:7b
 pip install -e ".[dev]"
 pytest -q
 python scripts/run_eval.py
+python scripts/savings_estimate.py results/live_qwen2.5-coder_7b_run2.json
 
 # Optional: the Rust gate (needs a Rust toolchain)
 pip install ./gate-rs
@@ -165,6 +189,8 @@ Model routing isn't new. RouteLLM learns routers between a strong and a weak mod
 
 ## Roadmap
 
+- **Pass a file path instead of the file's contents.** The handoff numbers above show inline payloads are where the savings go. A path costs the host a few tokens; Arbiter would read the file locally, read-only.
+- Tell the host up front when a payload would cost more to send than the work is worth, using `classify_subtask` before any tokens are spent on the full call.
 - `qwen2.5-coder:14b` on the same 40 subtasks, for a cost-versus-quality comparison.
 - An opt-in, sandboxed way for the *user* to run generated tests, outside Arbiter, to catch wrong assertions.
 - Catch unquoted secrets (`password: value`) in both gate engines.
