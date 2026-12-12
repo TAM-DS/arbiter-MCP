@@ -40,18 +40,24 @@ The first run found a real gate bug: JSON-style `"password": "..."` keys slipped
 
 **What the misses mean.** One is a real weakness: "Choose the right partitioning strategy" contains no trigger word, so it falls to MEDIUM and gets a local attempt with weak validation. The other two are my own label errors. I left them in the score rather than relabel after seeing results. I also wrote both the rules and the labels, so this set measures whether the rules do what I intended, not how they hold up on someone else's tasks.
 
-### Live run on a laptop: `qwen2.5-coder:7b`, MacBook Air M5
+### Live runs on a laptop: `qwen2.5-coder:7b`, MacBook Air M5
 
-28 of 40 subtasks went to the local model, with a median of **2.1 seconds** each and $0 API spend ([`results/live_qwen2.5-coder_7b.json`](results/live_qwen2.5-coder_7b.json)).
+28 of the 40 subtasks go to the local model; the 12 HIGH ones stay with the host. Median local time is **about 2 seconds**, at $0 API spend.
 
-The first score was **28/28, and it was hollow.** Most outputs got only a "not empty" check. A hand review of all 28 found 8 real problems: unit tests that tested a pasted copy of the function, "add type hints" that changed a signature, "add docstrings" that dropped most of a file, and outputs that repeated a secret. Four static checks were built from those failures. Replaying the same outputs through them gives **21/28**:
+| | Run 1 recorded | Run 1 re-scored with new checks | Run 2 (new checks + prompt) |
+| --- | --- | --- | --- |
+| Local outputs passing validation | 28/28 | 21/28 | **23/28** |
+| Rejections that were justified | n/a | 7/7 | **5/5** |
+| Problems that still passed (hand review) | 8 | 2 | **3** |
 
-| | Recorded | Re-scored with new checks |
-| --- | --- | --- |
-| Local outputs passing validation | 28/28 | **21/28** |
-| Problems found by hand review that validation caught | 0 of 8 | **6 of 8** |
+**Run 1's 28/28 was hollow.** Most outputs got only a "not empty" check. A hand review found unit tests that tested a pasted copy of the function, "add type hints" that changed a signature, "add docstrings" that dropped most of a file, and outputs that repeated a secret. Four static checks were built from those failures ([`docs/eval-log.md`](docs/eval-log.md)).
 
-Still missed: a routing miss (`t30`), and a password repeated unquoted in YAML (`t36`). The full review, output by output, is in [`docs/eval-log.md`](docs/eval-log.md). A fresh live run, with an improved unit-test prompt, is next.
+**Run 2** used those checks plus a unit-test prompt that asks the model to import the code. All five rejections were real problems. Three problems still passed:
+- **A unit test with a wrong expected value** (`== 40` where the answer is 35). It parses, defines tests and imports the code, so no static check can see it. Only running the tests would catch it, and Arbiter deliberately never runs model output. That's the boundary of static validation, so treat local test output as a draft to run, not a result to trust.
+- A password repeated unquoted in YAML: a known gate gap.
+- The known routing miss: a judgment question with no trigger word.
+
+Results files: [run 1](results/live_qwen2.5-coder_7b_run1.json) · [run 2](results/live_qwen2.5-coder_7b_run2.json).
 
 ## Why Rust, and exactly where
 
@@ -115,13 +121,14 @@ Known limitation, shared by both engines: the card-number rule allows spaces and
 | HIGH work never reaches the local model | `tests/test_router.py` |
 | Invalid output, missing tests, or no local model all fall back to `host` | `tests/test_router.py` |
 | Tests that copy the code, edits that change behavior, and outputs that leak a secret all fall back to `host` | `tests/test_validate_checks.py` |
-| The new checks catch the failures from the live run | `scripts/rescore_live.py` on the saved run: 21/28, 6 of 8 caught |
+| The new checks catch the failures from live run 1 | `scripts/rescore_live.py`: 21/28, 6 of 8 caught |
+| Live run 2 with the new checks | 23/28; 5 of 5 rejections justified; 3 problems passed ([`docs/eval-log.md`](docs/eval-log.md)) |
 | Receipts never store the payload or a matched secret | `tests/test_router.py` |
 | Editing or deleting a ledger entry is detected | `tests/test_ledger.py` |
 | Remote executor hosts are refused | `tests/test_validate_executor.py` |
 | Validation does not execute code | `tests/test_validate_executor.py` |
 | Works end to end over MCP stdio | Run by hand with the MCP Python client. **No automated test yet.** |
-| Local-model output quality | One live run, hand-reviewed ([`docs/eval-log.md`](docs/eval-log.md)). **Not in CI**: it needs a local model. |
+| Local-model output quality | Two live runs, every output hand-reviewed. **Not in CI**: it needs a local model. |
 
 72 Python tests and 5 Rust tests, all offline. CI runs the Python suite on 3.11–3.13. A separate job builds the Rust gate, runs `cargo fmt`, `clippy -D warnings` and `cargo test`, then reruns the full Python suite on the Rust engine with parity required.
 
@@ -158,7 +165,8 @@ Model routing isn't new. RouteLLM learns routers between a strong and a weak mod
 
 ## Roadmap
 
-- A fresh live run with the new checks and unit-test prompt; then `qwen2.5-coder:14b` for comparison.
+- `qwen2.5-coder:14b` on the same 40 subtasks, for a cost-versus-quality comparison.
+- An opt-in, sandboxed way for the *user* to run generated tests, outside Arbiter, to catch wrong assertions.
 - Catch unquoted secrets (`password: value`) in both gate engines.
 - Stronger validation for MEDIUM text tasks, which today only checks that the output isn't empty.
 - Configurable gate rules (TOML). Rust's linear-time engine is what makes user-written patterns safe to accept.

@@ -1,7 +1,7 @@
 """Run the labeled subtasks through a real local model. Needs Ollama on this machine.
 
     ollama pull qwen2.5-coder:7b
-    python scripts/live_eval.py --model qwen2.5-coder:7b
+    python scripts/live_eval.py --model qwen2.5-coder:7b --tag run3
 
 Writes results/live_<model>.json. HIGH subtasks are skipped: Arbiter keeps them with
 the host and never sends them to the local model. Validation is static (syntax and
@@ -28,6 +28,7 @@ from arbiter.router import route  # noqa: E402
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default="qwen2.5-coder:7b")
+    ap.add_argument("--tag", default="", help="suffix for the results file, e.g. run3")
     args = ap.parse_args()
     rows = [json.loads(line) for line in (ROOT / "eval" / "subtasks.jsonl").open()]
     ex = OllamaExecutor(model=args.model)
@@ -58,7 +59,8 @@ def main() -> int:
         "ledger_verified": ledger.verify()[0],
         "runs": runs,
     }
-    out = ROOT / "results" / f"live_{args.model.replace(':', '_').replace('/', '_')}.json"
+    name = args.model.replace(":", "_").replace("/", "_")
+    out = ROOT / "results" / f"live_{name}{'_' + args.tag if args.tag else ''}.json"
     out.write_text(json.dumps(summary, indent=2) + "\n")
     print(f"\n{len(local)}/{len(tried)} local outputs passed validation -> {out.name}")
     return 0

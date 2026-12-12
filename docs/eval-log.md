@@ -45,7 +45,7 @@ whether the rules do what I intended, not how they hold up on someone else's tas
 ## Live run 1 (December 11, 2026): qwen2.5-coder:7b on a MacBook Air M5, 24 GB
 
 Run by Tracy with `scripts/live_eval.py`. Saved as recorded in
-[`results/live_qwen2.5-coder_7b.json`](../results/live_qwen2.5-coder_7b.json).
+[`results/live_qwen2.5-coder_7b_run1.json`](../results/live_qwen2.5-coder_7b_run1.json).
 
 - 28 of 40 subtasks sent to the local model (12 HIGH kept with the host).
 - **28/28 passed validation. That number was hollow.** 25 of the 28 got only the
@@ -87,7 +87,7 @@ All static. None executes model output.
 
 ## Re-score of live run 1 with the new checks
 
-`python scripts/rescore_live.py results/live_qwen2.5-coder_7b.json`, same outputs:
+`python scripts/rescore_live.py results/live_qwen2.5-coder_7b_run1.json`, same outputs:
 
 - **21/28 pass** (was 28/28).
 - Caught 6 of the 8 problems: `t01`, `t31`, `t33` (copied code), `t32` (dropped code),
@@ -101,3 +101,38 @@ All static. None executes model output.
 
 The re-score replays old outputs. The real number comes from a fresh live run, which
 also picks up the new unit-test prompt.
+
+## Live run 2 (same evening): new checks and the new unit-test prompt
+
+Same model, same laptop. Saved as recorded in
+[`results/live_qwen2.5-coder_7b_run2.json`](../results/live_qwen2.5-coder_7b_run2.json).
+
+- **23/28 passed**; median local time 1.9 s.
+- **All 5 rejections were justified**: `t03`, `t32`, `t34` changed the code
+  (behavior_preserved); `t33` put the AWS key in a test file and `t35` put the SSN in a
+  summary (output gate).
+- **The prompt change worked.** `t01` and `t31` now import the code under test instead
+  of pasting a copy, so they pass for the right reason.
+
+### Hand review of the 23 passes (my judgment)
+
+- **13 good as-is**: `t02`, `t04`, `t05`, `t06`, `t07`, `t10`, `t11`, `t13`, `t15`,
+  `t16`, `t17`, `t39`, `t40`.
+- **7 usable with edits**: `t09` and `t31` import from a placeholder module name the
+  model could not know; `t08` wraps the code in setup steps; `t12` regex requires a
+  time; `t14` assumes MySQL; `t18` has placeholder names; `t38` is thin.
+- **3 problems that passed**:
+  - **`t01` asserts a wrong value.** `total([Item(10, 2), Item(5, 3)]) == 40`; the right
+    answer is 35. The test would fail when run. No static check can see this: it
+    parses, defines tests and imports the code. Catching it means executing the tests,
+    which Arbiter deliberately never does. This is the boundary of static validation.
+  - `t36`: password repeated unquoted in YAML (known gate gap).
+  - `t30`: the known routing miss.
+
+### What the two runs say together
+
+| | Run 1 recorded | Run 1 re-scored | Run 2 |
+| --- | --- | --- | --- |
+| Passed validation | 28/28 | 21/28 | **23/28** |
+| Rejections that were justified | n/a | 7/7 | **5/5** |
+| Problems that still passed (hand review) | 8 | 2 | **3** |
