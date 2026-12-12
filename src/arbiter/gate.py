@@ -2,12 +2,26 @@
 
 The gate never returns or stores the matched text. A finding carries the rule name,
 the line number and a short masked preview, so audit logs stay safe to share.
+
+Two engines run the same rules:
+  * ``python``: the reference implementation below, always available.
+  * ``rust``: the optional ``arbiter_gate`` extension (``pip install ./gate-rs``). Its
+    regex engine guarantees linear time on any pattern and input; Python's ``re`` does
+    not. ``tests/test_gate_parity.py`` checks the two return identical findings.
+
+``ARBITER_GATE`` picks one: ``auto`` (default: Rust if installed), ``rust`` or ``python``.
 """
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import asdict, dataclass
+
+try:  # optional native engine
+    import arbiter_gate as _native
+except ImportError:  # pragma: no cover - depends on the environment
+    _native = None
 
 # (rule, category, pattern). Order matters only for readability; every rule runs.
 RULES: list[tuple[str, str, re.Pattern[str]]] = [
@@ -66,8 +80,32 @@ def _luhn_ok(digits: str) -> bool:
     return total % 10 == 0
 
 
+def native_available() -> bool:
+    return _native is not None
+
+
+def engine() -> str:
+    """The engine ``scan`` will use, honoring ``ARBITER_GATE``."""
+    choice = os.environ.get("ARBITER_GATE", "auto").lower()
+    if choice == "python":
+        return "python"
+    if choice == "rust":
+        if _native is None:
+            raise RuntimeError("ARBITER_GATE=rust but arbiter_gate is not installed")
+        return "rust"
+    return "rust" if _native is not None else "python"
+
+
 def scan(text: str) -> list[Finding]:
     """Return every finding in ``text``. An empty list means the gate saw nothing."""
+    if engine() == "rust":
+        assert _native is not None
+        return [Finding(*f) for f in _native.scan(text)]
+    return scan_python(text)
+
+
+def scan_python(text: str) -> list[Finding]:
+    """The reference engine."""
     findings: list[Finding] = []
     for lineno, line in enumerate(text.splitlines(), start=1):
         for rule, category, pattern in RULES:

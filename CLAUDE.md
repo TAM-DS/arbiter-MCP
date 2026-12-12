@@ -17,10 +17,14 @@ host agent and its user decide what happens.**
 - Receipts hold metadata only. Never write a payload, model output or matched secret
   to the ledger. Gate findings carry rule names and masked previews.
 - No default prices. Savings stay `null` until the user sets current rates.
+- Two gate engines, one rule set. `gate.py` (Python) is the reference; `gate-rs/`
+  (Rust, via PyO3) must return identical findings. Change a rule in both, then run
+  `tests/test_gate_parity.py`. Never ship a rule in one engine only.
 
 ## Evaluation rules
 
-- `results/*.json` is written only by `scripts/run_eval.py` and `scripts/live_eval.py`.
+- `results/*.json` is written only by `scripts/run_eval.py`, `scripts/live_eval.py`
+  and `scripts/bench_gate.py`. Benchmarks are machine-dependent: report ratios.
 - A label or rule change made after a run is logged in `docs/eval-log.md` with its
   reason. Misses stay in the score and get explained.
 
@@ -32,4 +36,10 @@ pytest -q                    # offline, no network, no model
 ruff check .
 python scripts/run_eval.py   # offline scoring
 python scripts/live_eval.py  # needs Ollama running locally
+
+# Rust gate (optional)
+cd gate-rs && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+pip install ./gate-rs
+ARBITER_GATE=rust ARBITER_REQUIRE_NATIVE=1 pytest -q
+python scripts/bench_gate.py
 ```

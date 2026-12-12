@@ -1,7 +1,7 @@
 name: CI
 on: [push, pull_request]
 jobs:
-  test:
+  python:
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -16,3 +16,21 @@ jobs:
       - run: pytest -q
       - run: python scripts/run_eval.py
       - run: git diff --exit-code results/eval.json
+
+  rust-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Rust checks
+        working-directory: gate-rs
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test
+      - run: pip install ./gate-rs -e ".[dev]"
+      - name: Full suite on the Rust engine, parity required
+        run: ARBITER_GATE=rust ARBITER_REQUIRE_NATIVE=1 pytest -q
+      - run: python scripts/bench_gate.py

@@ -1,0 +1,45 @@
+{
+  "pattern_for_worst_case": "^(a+)+$",
+  "speed": [
+    {
+      "payload_kb": 4,
+      "python_ms": 0.311,
+      "rust_ms": 0.023,
+      "speedup": 13.5
+    },
+    {
+      "payload_kb": 100,
+      "python_ms": 7.867,
+      "rust_ms": 0.578,
+      "speedup": 13.6
+    },
+    {
+      "payload_kb": 1024,
+      "python_ms": 80.536,
+      "rust_ms": 5.71,
+      "speedup": 14.1
+    }
+  ],
+  "worst_case": [
+    {
+      "input_chars": 19,
+      "python_ms": 7.95,
+      "rust_ms": 0.062
+    },
+    {
+      "input_chars": 21,
+      "python_ms": 31.129,
+      "rust_ms": 0.023
+    },
+    {
+      "input_chars": 23,
+      "python_ms": 126.069,
+      "rust_ms": 0.067
+    },
+    {
+      "input_chars": 25,
+      "python_ms": 512.163,
+      "rust_ms": 0.094
+    }
+  ]
+}

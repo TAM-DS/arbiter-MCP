@@ -2,6 +2,8 @@
 
 **Spend frontier tokens on hard problems, not on boilerplate.**
 
+Python MCP server · optional Rust policy gate (PyO3) · local models via Ollama · $0 API spend
+
 Arbiter is an MCP server for coding agents such as Claude Code. When the agent has a routine subtask (unit tests, docstrings, type hints, a rename, a commit message), it can hand it to Arbiter. Arbiter decides whether a free model running on your own machine can do the job. If it can, and the output passes validation, the agent gets the result at $0 API spend. If not, Arbiter says so and the agent does the work itself.
 
 Arbiter never calls a paid API. The worst any of its decisions can do is leave the host agent to do the work it would have done anyway.
@@ -40,6 +42,38 @@ The first run found a real gate bug: JSON-style `"password": "..."` keys slipped
 
 **Not yet measured:** how well a local model actually does these subtasks. [`scripts/live_eval.py`](scripts/live_eval.py) runs the same 40 subtasks through Ollama and records the validation pass rate and latency. It needs a local model, so it isn't run in CI.
 
+## Why Rust, and exactly where
+
+Arbiter is Python, apart from one component that has a real reason to be Rust: the policy gate. Every payload passes through it, so its worst case matters more than its average.
+
+**The reason is a guarantee, not speed.** Python's `re` module backtracks. Some patterns with nested repetition take exponential time on a hostile input, a failure mode called ReDoS. Rust's `regex` crate is built on finite automata and guarantees time linear in the input for every pattern. It doesn't support lookaround, which is part of how it keeps that promise, so the two Python rules that use lookahead are written in Rust as a match plus a check.
+
+Measured on this machine ([`scripts/bench_gate.py`](scripts/bench_gate.py), [`results/bench_gate.json`](results/bench_gate.json)):
+
+| Worst case: `^(a+)+$` on `aaa…a!` | Python `re` | Rust `regex` |
+| --- | --- | --- |
+| 19 characters | 8 ms | 0.06 ms |
+| 23 characters | 126 ms | 0.07 ms |
+| 25 characters | 512 ms | 0.09 ms |
+
+Python's time quadruples with every two characters. Rust's barely moves. To be fair: **none of Arbiter's built-in rules has this shape.** The guarantee matters once rules become configurable, because then someone else writes the patterns.
+
+| Speed: same rules, identical findings | Python | Rust |
+| --- | --- | --- |
+| 4 KB payload | 0.31 ms | 0.02 ms (~14×) |
+| 100 KB payload | 7.9 ms | 0.58 ms (~14×) |
+| 1 MB payload | 81 ms | 5.7 ms (~14×) |
+
+Also to be fair: when a subtask goes to the local model, generation takes seconds, so a few hundred microseconds saved in the gate makes no visible difference. The speedup counts for `classify_subtask` previews and for very large payloads, not for routed calls.
+
+**How it fits together:**
+- **One rule set, two engines.** `gate.py` is the reference. `gate-rs/` is a PyO3 extension that Python imports directly, the same pattern pydantic-core and Hugging Face tokenizers use. No subprocess, no IPC.
+- **Parity is tested, not assumed.** `tests/test_gate_parity.py` requires identical findings on the 40 eval payloads plus 500 fuzzed strings that mix secrets, Unicode and every line separator Python recognizes. (Rust had to reimplement Python's `splitlines()` to keep line numbers identical.)
+- **It releases the GIL while scanning**, so other Python threads keep running during a large scan.
+- **It's optional.** Without the extension, Arbiter runs on the Python engine. `ARBITER_GATE=rust|python|auto` chooses explicitly, and CI runs the whole suite on both.
+
+Known limitation, shared by both engines: the card-number rule allows spaces and dashes between digits, so a run of SSN-like numbers on one line can, rarely, form a Luhn-valid number and be flagged as a card. That errs toward flagging.
+
 ## The three tools
 
 | Tool | What it does | Writes |
@@ -64,6 +98,9 @@ The first run found a real gate bug: JSON-style `"password": "..."` keys slipped
 | Exactly three tools; preview and report are read-only | `tests/test_invariants.py` |
 | No `eval`/`exec`, no subprocess, no paid-API client anywhere in `src/` | `tests/test_invariants.py` (AST scan) |
 | Each gate rule fires; findings never contain the secret | `tests/test_gate.py` |
+| Rust and Python gates return identical findings (540 inputs) | `tests/test_gate_parity.py` |
+| Rust gate: lookahead replacements, Luhn, masking, `splitlines` parity | `cargo test` (5 tests) |
+| Rust gate holds linear time on a ReDoS pattern; Python does not | `scripts/bench_gate.py` (measured, not asserted) |
 | HIGH work never reaches the local model | `tests/test_router.py` |
 | Invalid output, missing tests, or no local model all fall back to `host` | `tests/test_router.py` |
 | Receipts never store the payload or a matched secret | `tests/test_router.py` |
@@ -73,7 +110,7 @@ The first run found a real gate bug: JSON-style `"password": "..."` keys slipped
 | Works end to end over MCP stdio | Run by hand with the MCP Python client. **No automated test yet.** |
 | Local-model output quality | **Not measured yet.** Run `scripts/live_eval.py` with Ollama. |
 
-57 tests, all offline. CI runs them on Python 3.11–3.13 and checks that `results/eval.json` matches a fresh run.
+60 Python tests and 5 Rust tests, all offline. CI runs the Python suite on 3.11–3.13. A separate job builds the Rust gate, runs `cargo fmt`, `clippy -D warnings` and `cargo test`, then reruns the full Python suite on the Rust engine with parity required.
 
 ## Quick start
 
@@ -85,6 +122,10 @@ ollama pull qwen2.5-coder:7b
 pip install -e ".[dev]"
 pytest -q
 python scripts/run_eval.py
+
+# Optional: the Rust gate (needs a Rust toolchain)
+pip install ./gate-rs
+python scripts/bench_gate.py
 
 # 3. Register with Claude Code
 claude mcp add arbiter -- arbiter serve
@@ -106,7 +147,7 @@ Model routing isn't new. RouteLLM learns routers between a strong and a weak mod
 
 - Run `live_eval.py` on `qwen2.5-coder:7b` and publish the pass rate, misses included.
 - Stronger validation for MEDIUM text tasks, which today only checks that the output isn't empty.
-- An optional small Rust policy gate, as a learning project, measured against the Python one.
+- Configurable gate rules (TOML). Rust's linear-time engine is what makes user-written patterns safe to accept.
 
 ## Built with
 
