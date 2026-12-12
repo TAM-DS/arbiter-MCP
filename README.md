@@ -40,7 +40,18 @@ The first run found a real gate bug: JSON-style `"password": "..."` keys slipped
 
 **What the misses mean.** One is a real weakness: "Choose the right partitioning strategy" contains no trigger word, so it falls to MEDIUM and gets a local attempt with weak validation. The other two are my own label errors. I left them in the score rather than relabel after seeing results. I also wrote both the rules and the labels, so this set measures whether the rules do what I intended, not how they hold up on someone else's tasks.
 
-**Not yet measured:** how well a local model actually does these subtasks. [`scripts/live_eval.py`](scripts/live_eval.py) runs the same 40 subtasks through Ollama and records the validation pass rate and latency. It needs a local model, so it isn't run in CI.
+### Live run on a laptop: `qwen2.5-coder:7b`, MacBook Air M5
+
+28 of 40 subtasks went to the local model, with a median of **2.1 seconds** each and $0 API spend ([`results/live_qwen2.5-coder_7b.json`](results/live_qwen2.5-coder_7b.json)).
+
+The first score was **28/28, and it was hollow.** Most outputs got only a "not empty" check. A hand review of all 28 found 8 real problems: unit tests that tested a pasted copy of the function, "add type hints" that changed a signature, "add docstrings" that dropped most of a file, and outputs that repeated a secret. Four static checks were built from those failures. Replaying the same outputs through them gives **21/28**:
+
+| | Recorded | Re-scored with new checks |
+| --- | --- | --- |
+| Local outputs passing validation | 28/28 | **21/28** |
+| Problems found by hand review that validation caught | 0 of 8 | **6 of 8** |
+
+Still missed: a routing miss (`t30`), and a password repeated unquoted in YAML (`t36`). The full review, output by output, is in [`docs/eval-log.md`](docs/eval-log.md). A fresh live run, with an improved unit-test prompt, is next.
 
 ## Why Rust, and exactly where
 
@@ -85,7 +96,7 @@ Known limitation, shared by both engines: the card-number rule allows spaces and
 ## Design decisions
 
 - **Explainable rules, not a learned router.** Every decision returns its reasons ("task mentions root cause", "payload ~7,000 tokens exceeds 6,000"), so a person can disagree with a rule rather than argue with a score.
-- **Validation is static.** Code is parsed with `ast`; unit tests must contain `test_` functions. Arbiter never executes model output. Static checks show that output is well formed, not that it is correct.
+- **Validation is static.** Code is parsed with `ast`, never run. Unit tests must define `test_` functions and must import the code under test rather than copy it. Docstring, comment, type-hint and formatting edits must preserve behavior: the output's syntax tree, ignoring docstrings and annotations, must match the input's. Local output also passes back through the gate. These checks catch structural damage; they don't prove an answer is correct.
 - **Local means local.** The executor refuses any host that isn't a loopback address, so a misconfigured URL can't send a payload off the machine.
 - **The gate flags; it doesn't pretend.** The host agent has already seen the payload. The gate labels sensitive content, adds a "do not forward" advisory and keeps matched text out of every receipt. That is what will matter once a remote tier exists.
 - **No default prices.** Rates change, and a default would quietly go stale. Savings stay `null` until you put your provider's current published rates in `arbiter.toml` (see [`arbiter.example.toml`](arbiter.example.toml)). Token counts are always reported.
@@ -103,14 +114,16 @@ Known limitation, shared by both engines: the card-number rule allows spaces and
 | Rust gate holds linear time on a ReDoS pattern; Python does not | `scripts/bench_gate.py` (measured, not asserted) |
 | HIGH work never reaches the local model | `tests/test_router.py` |
 | Invalid output, missing tests, or no local model all fall back to `host` | `tests/test_router.py` |
+| Tests that copy the code, edits that change behavior, and outputs that leak a secret all fall back to `host` | `tests/test_validate_checks.py` |
+| The new checks catch the failures from the live run | `scripts/rescore_live.py` on the saved run: 21/28, 6 of 8 caught |
 | Receipts never store the payload or a matched secret | `tests/test_router.py` |
 | Editing or deleting a ledger entry is detected | `tests/test_ledger.py` |
 | Remote executor hosts are refused | `tests/test_validate_executor.py` |
 | Validation does not execute code | `tests/test_validate_executor.py` |
 | Works end to end over MCP stdio | Run by hand with the MCP Python client. **No automated test yet.** |
-| Local-model output quality | **Not measured yet.** Run `scripts/live_eval.py` with Ollama. |
+| Local-model output quality | One live run, hand-reviewed ([`docs/eval-log.md`](docs/eval-log.md)). **Not in CI**: it needs a local model. |
 
-60 Python tests and 5 Rust tests, all offline. CI runs the Python suite on 3.11–3.13. A separate job builds the Rust gate, runs `cargo fmt`, `clippy -D warnings` and `cargo test`, then reruns the full Python suite on the Rust engine with parity required.
+72 Python tests and 5 Rust tests, all offline. CI runs the Python suite on 3.11–3.13. A separate job builds the Rust gate, runs `cargo fmt`, `clippy -D warnings` and `cargo test`, then reruns the full Python suite on the Rust engine with parity required.
 
 ## Quick start
 
@@ -145,7 +158,8 @@ Model routing isn't new. RouteLLM learns routers between a strong and a weak mod
 
 ## Roadmap
 
-- Run `live_eval.py` on `qwen2.5-coder:7b` and publish the pass rate, misses included.
+- A fresh live run with the new checks and unit-test prompt; then `qwen2.5-coder:14b` for comparison.
+- Catch unquoted secrets (`password: value`) in both gate engines.
 - Stronger validation for MEDIUM text tasks, which today only checks that the output isn't empty.
 - Configurable gate rules (TOML). Rust's linear-time engine is what makes user-written patterns safe to accept.
 

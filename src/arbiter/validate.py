@@ -2,6 +2,14 @@
 
 Validation is static. Arbiter never executes model output: code is parsed, not run.
 A failed check sends the subtask back to the host instead of returning bad work.
+
+Checks, by kind:
+  * code kinds: the output must parse as Python.
+  * unit_tests: must define test functions, and must not redefine the code under test
+    (a test of a pasted copy never exercises the real code).
+  * docstring, comments, type_hints, format: the change must preserve behavior. The
+    output's syntax tree, with docstrings and annotations removed, must equal the
+    input's. Adding a docstring passes; dropping or rewriting code fails.
 """
 
 from __future__ import annotations
@@ -11,7 +19,16 @@ import json
 import re
 from dataclasses import dataclass
 
-CODE_KINDS = {"unit_tests", "rename", "format", "type_hints", "boilerplate", "docstring"}
+CODE_KINDS = {
+    "unit_tests",
+    "rename",
+    "format",
+    "type_hints",
+    "boilerplate",
+    "docstring",
+    "comments",
+}
+PRESERVING_KINDS = {"docstring", "comments", "type_hints", "format"}
 JSON_KINDS = {"convert"}
 
 _FENCE = re.compile(r"```[a-zA-Z0-9_+-]*\n(.*?)```", re.S)
@@ -33,7 +50,64 @@ def extract_code(text: str) -> str:
     return max(blocks, key=len).strip() if blocks else text.strip()
 
 
-def validate(kind: str | None, text: str) -> Validation:
+class _Normalize(ast.NodeTransformer):
+    """Remove what a behavior-preserving edit is allowed to change."""
+
+    def _strip_docstring(self, node: ast.AST) -> None:
+        body = getattr(node, "body", None)
+        if (
+            body
+            and isinstance(body[0], ast.Expr)
+            and isinstance(body[0].value, ast.Constant)
+            and isinstance(body[0].value.value, str)
+        ):
+            node.body = body[1:] or [ast.Pass()]  # type: ignore[attr-defined]
+
+    def visit_Module(self, node: ast.Module) -> ast.AST:
+        self._strip_docstring(node)
+        return self.generic_visit(node)
+
+    def visit_ClassDef(self, node: ast.ClassDef) -> ast.AST:
+        self._strip_docstring(node)
+        return self.generic_visit(node)
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.AST:
+        self._strip_docstring(node)
+        node.returns = None
+        return self.generic_visit(node)
+
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> ast.AST:
+        self._strip_docstring(node)
+        node.returns = None
+        return self.generic_visit(node)
+
+    def visit_arg(self, node: ast.arg) -> ast.AST:
+        node.annotation = None
+        return node
+
+    def visit_AnnAssign(self, node: ast.AnnAssign) -> ast.AST | None:
+        if node.value is None:
+            return None
+        return ast.Assign(targets=[node.target], value=node.value, lineno=node.lineno)
+
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> ast.AST | None:
+        return None if node.module == "typing" else node
+
+
+def _shape(code: str) -> str:
+    tree = _Normalize().visit(ast.parse(code))
+    return ast.dump(tree, annotate_fields=False, include_attributes=False)
+
+
+def _defined_names(tree: ast.AST) -> set[str]:
+    return {
+        n.name
+        for n in getattr(tree, "body", [])
+        if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)
+    }
+
+
+def validate(kind: str | None, text: str, payload: str = "") -> Validation:
     if not text.strip():
         return Validation(False, "non_empty", "model returned nothing", text)
 
@@ -43,6 +117,12 @@ def validate(kind: str | None, text: str) -> Validation:
             tree = ast.parse(code)
         except SyntaxError as exc:
             return Validation(False, "python_syntax", f"line {exc.lineno}: {exc.msg}", code)
+
+        try:
+            source_tree = ast.parse(payload) if payload.strip() else None
+        except SyntaxError:
+            source_tree = None  # input is not Python; skip checks that compare to it
+
         if kind == "unit_tests":
             tests = [
                 n
@@ -52,7 +132,27 @@ def validate(kind: str | None, text: str) -> Validation:
             ]
             if not tests:
                 return Validation(False, "has_tests", "no test_ functions found", code)
+            if source_tree is not None:
+                copied = _defined_names(source_tree) & _defined_names(tree)
+                if copied:
+                    names = ", ".join(sorted(copied))
+                    return Validation(
+                        False,
+                        "tests_import_code",
+                        f"tests redefine {names} instead of importing it",
+                        code,
+                    )
             return Validation(True, "python_syntax+has_tests", f"{len(tests)} tests", code)
+
+        if kind in PRESERVING_KINDS and source_tree is not None:
+            if _shape(code) != _shape(payload):
+                return Validation(
+                    False,
+                    "behavior_preserved",
+                    "output changes the code beyond docstrings, comments and annotations",
+                    code,
+                )
+            return Validation(True, "python_syntax+behavior_preserved", "unchanged logic", code)
         return Validation(True, "python_syntax", "parses", code)
 
     if kind in JSON_KINDS:

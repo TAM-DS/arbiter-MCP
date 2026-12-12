@@ -47,6 +47,27 @@ _HIGH_WORDS = re.compile(
     re.I,
 )
 
+# Kind inferred from the wording, used to pick validation when the host passes none.
+# It never changes the complexity level, which is decided above.
+_KIND_HINTS: list[tuple[str, re.Pattern[str]]] = [
+    ("unit_tests", re.compile(r"\b(unit tests?|pytest)\b", re.I)),
+    ("docstring", re.compile(r"\bdocstrings?\b", re.I)),
+    ("type_hints", re.compile(r"\btype hints?\b", re.I)),
+    ("rename", re.compile(r"\brename\b", re.I)),
+    ("format", re.compile(r"\b(reformat|pep ?8)\b", re.I)),
+    ("comments", re.compile(r"\bcomments?\b", re.I)),
+    ("commit_message", re.compile(r"\bcommit message\b", re.I)),
+    ("convert", re.compile(r"\bconvert\b", re.I)),
+]
+
+
+def infer_kind(task: str) -> str | None:
+    for kind, pattern in _KIND_HINTS:
+        if pattern.search(task):
+            return kind
+    return None
+
+
 # A 7B local model has a small working context. Big payloads go up a level.
 LARGE_PAYLOAD_TOKENS = 6000
 
@@ -57,6 +78,11 @@ class Classification:
     reasons: list[str] = field(default_factory=list)
     kind: str | None = None
     payload_tokens: int = 0
+    inferred_kind: str | None = None
+
+    @property
+    def effective_kind(self) -> str | None:
+        return self.kind or self.inferred_kind
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -64,6 +90,7 @@ class Classification:
             "reasons": self.reasons,
             "kind": self.kind,
             "payload_tokens": self.payload_tokens,
+            "inferred_kind": self.inferred_kind,
         }
 
 
@@ -101,7 +128,10 @@ def classify(task: str, payload: str = "", kind: str | None = None) -> Classific
         level = _bump(level)
         reasons.append(f"payload ~{tokens} tokens exceeds {LARGE_PAYLOAD_TOKENS}")
 
-    return Classification(level=level, reasons=reasons, kind=kind, payload_tokens=tokens)
+    inferred = None if kind is not None else infer_kind(task)
+    return Classification(
+        level=level, reasons=reasons, kind=kind, payload_tokens=tokens, inferred_kind=inferred
+    )
 
 
 def length_only_baseline(task: str, payload: str = "") -> str:

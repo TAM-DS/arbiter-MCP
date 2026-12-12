@@ -18,7 +18,8 @@ from .savings import Rates, estimate_tokens, frontier_cost
 from .validate import CODE_KINDS, validate
 
 _INSTRUCTIONS = {
-    "unit_tests": "Write pytest unit tests for the code below. Return one ```python block.",
+    "unit_tests": "Write pytest unit tests for the code below. Import the code under test; "
+    "do not copy it into the test file. Return one ```python block.",
     "docstring": "Add clear docstrings to the code below. Return the full code in one "
     "```python block.",
     "type_hints": "Add type hints to the code below. Return the full code in one ```python block.",
@@ -26,6 +27,8 @@ _INSTRUCTIONS = {
     "```python block.",
     "format": "Reformat the code below to PEP 8. Return the full code in one ```python block.",
     "boilerplate": "Write the boilerplate described in the task. Return one ```python block.",
+    "comments": "Add comments to the code below without changing it. Return the full code in "
+    "one ```python block.",
 }
 
 
@@ -49,7 +52,8 @@ def route(
     findings = gate.scan(f"{task}\n{payload}")
     sens = gate.sensitivity(findings)
     cls = classify(task, payload, kind)
-    prompt = build_prompt(task, payload, kind)
+    vkind = cls.effective_kind
+    prompt = build_prompt(task, payload, vkind)
     input_tokens = estimate_tokens(prompt)
 
     result: dict[str, Any] = {
@@ -81,15 +85,20 @@ def route(
         except ExecutorUnavailable as exc:
             result["reason"] = str(exc)
         else:
-            check = validate(kind, gen.text)
+            check = validate(vkind, gen.text, payload)
             out_tokens = gen.output_tokens or estimate_tokens(gen.text)
+            out_findings = gate.scan(check.output)
             result.update(
                 model=gen.model,
                 validation=check.to_dict(),
                 output_tokens=out_tokens,
                 local_seconds=gen.seconds,
+                output_findings=[f.to_dict() for f in out_findings],
             )
-            if check.ok:
+            if check.ok and out_findings:
+                rules = ", ".join(sorted({f.rule for f in out_findings}))
+                result["reason"] = f"local output contains sensitive content ({rules})"
+            elif check.ok:
                 result.update(
                     decision="local",
                     output=check.output,
@@ -107,6 +116,10 @@ def route(
                 "kind": kind,
                 "sensitivity": sens,
                 "finding_rules": sorted({f.rule for f in findings}),
+                "output_finding_rules": sorted(
+                    {f["rule"] for f in result.get("output_findings", [])}
+                ),
+                "validated_as": vkind,
                 "payload_sha256": sha256_text(f"{task}\n{payload}"),
                 "model": result["model"],
                 "validation": result["validation"],

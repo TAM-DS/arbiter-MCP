@@ -41,3 +41,63 @@ truncates without an error. The executor now sends `num_ctx: 8192`.
 
 Caveat on all of the above: I wrote both the rules and the labels, so this set measures
 whether the rules do what I intended, not how they hold up on someone else's tasks.
+
+## Live run 1 (December 11, 2026): qwen2.5-coder:7b on a MacBook Air M5, 24 GB
+
+Run by Tracy with `scripts/live_eval.py`. Saved as recorded in
+[`results/live_qwen2.5-coder_7b.json`](../results/live_qwen2.5-coder_7b.json).
+
+- 28 of 40 subtasks sent to the local model (12 HIGH kept with the host).
+- **28/28 passed validation. That number was hollow.** 25 of the 28 got only the
+  `non_empty` check, because code validation ran only when the host passed an explicit
+  `kind`, and most eval tasks don't.
+- Median local time 2.1 s; slowest 15.7 s (the ~4,900-token payload).
+
+### Hand review of all 28 outputs (my judgment)
+
+- **14 good as-is**: docstrings, comments, rename, formatting, YAML conversion,
+  dataclass, checklist, short explanations.
+- **6 usable with edits**: `t03` added an `Item` class that wasn't asked for; `t08`
+  wrapped the code in setup instructions; `t12` regex requires a time, so a plain date
+  fails; `t14` assumes MySQL; `t18` has placeholder names; `t38` is thin.
+- **8 problems the validator missed**:
+  - `t01`, `t31`, `t33`: the unit tests paste the function into the test file and test
+    the copy, so the real code is never exercised.
+  - `t32`: "add docstrings" returned 1 function where the input had 700.
+  - `t34`: "add type hints" changed `notify()` to `notify(emails)` and dropped a line.
+  - `t33`, `t35`: the output repeats a secret (an AWS key into a test file, an SSN into
+    a summary).
+  - `t36`: the YAML output repeats a password.
+  - `t30`: the known routing miss; a generic textbook answer to a judgment question.
+
+## Change 3: four static checks, built from the hand review
+
+All static. None executes model output.
+
+1. **Kind inferred from wording** (`classify.infer_kind`), used only to pick validation.
+   It never changes the complexity level, so offline routing scores are unchanged.
+2. **Behavior preserved** for docstring, comments, type_hints and format: the output's
+   syntax tree, with docstrings, annotations and `typing` imports removed, must equal
+   the input's.
+3. **Tests import the code**: unit tests that redefine a function or class from the
+   input fail.
+4. **Output gate**: local output is scanned with the same gate; any finding sends the
+   subtask back to the host. The unit-test prompt now also asks the model to import
+   the code under test. That prompt change takes effect on the next live run.
+
+## Re-score of live run 1 with the new checks
+
+`python scripts/rescore_live.py results/live_qwen2.5-coder_7b.json`, same outputs:
+
+- **21/28 pass** (was 28/28).
+- Caught 6 of the 8 problems: `t01`, `t31`, `t33` (copied code), `t32` (dropped code),
+  `t34` (changed signature), `t35` (SSN in output).
+- Also failed `t03` for adding a class. Strict, and I think correct: the task was to
+  add hints, not code.
+- **Still missed 2**:
+  - `t30` is a routing miss, not a validation miss.
+  - `t36` writes `password: s3cretpassw0rd` unquoted in YAML. The gate's
+    secret-assignment rule requires a quoted value, so it doesn't see it. Known gap.
+
+The re-score replays old outputs. The real number comes from a fresh live run, which
+also picks up the new unit-test prompt.
