@@ -14,7 +14,7 @@ from . import gate
 from .classify import HIGH, classify
 from .executor import Executor, ExecutorUnavailable
 from .ledger import Ledger, sha256_text
-from .savings import Rates, estimate_tokens, frontier_cost
+from .savings import Rates, estimate_tokens, frontier_cost, handoff_tokens, net_frontier_cost
 from .validate import CODE_KINDS, validate
 
 _INSTRUCTIONS = {
@@ -55,6 +55,7 @@ def route(
     vkind = cls.effective_kind
     prompt = build_prompt(task, payload, vkind)
     input_tokens = estimate_tokens(prompt)
+    handoff = handoff_tokens(task, payload)
 
     result: dict[str, Any] = {
         "decision": "host",
@@ -67,6 +68,8 @@ def route(
         "input_tokens": input_tokens,
         "output_tokens": 0,
         "est_frontier_cost": None,
+        "handoff_tokens": handoff,
+        "est_net_frontier_cost": net_frontier_cost(0, handoff, rates),
         "actual_api_spend": 0.0,
     }
     if sens == "restricted":
@@ -104,6 +107,7 @@ def route(
                     output=check.output,
                     reason=f"{cls.level} complexity, local output passed {check.check}",
                     est_frontier_cost=frontier_cost(input_tokens, out_tokens, rates),
+                    est_net_frontier_cost=net_frontier_cost(out_tokens, handoff, rates),
                 )
             else:
                 result["reason"] = f"local output failed {check.check}: {check.detail}"
@@ -126,6 +130,8 @@ def route(
                 "input_tokens": input_tokens,
                 "output_tokens": result["output_tokens"],
                 "est_frontier_cost": result["est_frontier_cost"],
+                "handoff_tokens": handoff,
+                "est_net_frontier_cost": result["est_net_frontier_cost"],
                 "reason": result.get("reason"),
             }
         )

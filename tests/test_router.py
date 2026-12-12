@@ -77,3 +77,31 @@ def test_savings_with_rates(ledger):
     )
     expected = r["input_tokens"] / 1e6 * 10 + 20 / 1e6 * 50
     assert abs(r["est_frontier_cost"] - expected) < 1e-9
+
+
+def test_handoff_tokens_recorded_on_every_call(ledger):
+    local = route("write unit tests", CODE, "unit_tests", executor=FakeExecutor(), ledger=ledger)
+    host = route("design the auth architecture", CODE, executor=FakeExecutor(), ledger=ledger)
+    assert local["handoff_tokens"] > 0 and host["handoff_tokens"] > 0
+    assert all("handoff_tokens" in e for e in ledger.entries())
+
+
+def test_net_cost_charges_the_handoff(ledger):
+    rates = Rates("frontier", input_per_mtok=10.0, output_per_mtok=50.0)
+    local = route(
+        "write unit tests", CODE, "unit_tests", executor=FakeExecutor(), ledger=ledger, rates=rates
+    )
+    h = local["handoff_tokens"]
+    expected = (20 - h) / 1e6 * 50 - 20 / 1e6 * 10
+    assert abs(local["est_net_frontier_cost"] - expected) < 1e-9
+    assert local["est_net_frontier_cost"] < local["est_frontier_cost"]
+
+    host = route(
+        "design the auth architecture", CODE, executor=FakeExecutor(), ledger=ledger, rates=rates
+    )
+    assert host["est_net_frontier_cost"] < 0
+
+
+def test_net_cost_is_null_without_rates(ledger):
+    r = route("write unit tests", CODE, "unit_tests", executor=FakeExecutor(), ledger=ledger)
+    assert r["est_net_frontier_cost"] is None

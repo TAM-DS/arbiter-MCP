@@ -51,3 +51,20 @@ def test_summary(ledger):
 
 def test_empty_ledger(tmp_path):
     assert Ledger(tmp_path / "none.jsonl").summary()["receipts"] == 0
+
+
+def test_summary_net_of_handoff(ledger):
+    ledger.append(
+        {
+            "decision": "local",
+            "output_tokens": 100,
+            "handoff_tokens": 30,
+            "est_net_frontier_cost": 0.002,
+        }
+    )
+    ledger.append({"decision": "host", "handoff_tokens": 50, "est_net_frontier_cost": -0.001})
+    ledger.append({"decision": "local", "output_tokens": 5})  # older receipt: no handoff field
+    s = ledger.summary()
+    assert s["handoff_tokens"] == 80
+    assert s["net_output_tokens_avoided"] == 105 - 80
+    assert s["est_net_frontier_cost_avoided"] == 0.001

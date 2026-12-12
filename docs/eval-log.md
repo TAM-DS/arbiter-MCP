@@ -136,3 +136,26 @@ Same model, same laptop. Saved as recorded in
 | Passed validation | 28/28 | 21/28 | **23/28** |
 | Rejections that were justified | n/a | 7/7 | **5/5** |
 | Problems that still passed (hand review) | 8 | 2 | **3** |
+
+## Savings analysis (December 12, 2026): net of the handoff
+
+`python scripts/savings_estimate.py results/live_qwen2.5-coder_7b_run2.json`. No model,
+no network; it re-counts the recorded run with Arbiter's 4-characters-per-token estimate.
+
+Until now, savings counted only the work the local model did. They ignored what the
+host pays to use Arbiter: it writes the task and payload into the tool call (frontier
+output tokens) and reads the result back. Counted both ways on run 2:
+
+- 22 local passes with payloads under 1,000 tokens: 1,731 output tokens avoided, 457
+  handoff tokens, **+1,274 net**. 13 of the 23 local passes were net-positive.
+- `t31` (unit tests for a ~5,000-token file): 160 avoided, 5,085 handoff, **-4,925**.
+- 17 subtasks kept with the host or rejected still paid 5,438 handoff tokens (most of it
+  `t32`, the 700-function file).
+- All 40: 1,891 avoided, 10,980 handoff, **-9,089 net**. The eval sends every subtask,
+  so that last row is a worst case; in real use the host chooses what to send.
+
+What changed because of it: receipts now record `handoff_tokens` and
+`est_net_frontier_cost`, and `savings_report` reports net figures beside the gross
+ones. No routing rule, label or validator changed, so every earlier score stands.
+Next: accept a file path instead of inline contents (roadmap).
+

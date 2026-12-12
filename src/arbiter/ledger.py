@@ -72,6 +72,11 @@ class Ledger:
         ok, detail = self.verify()
         local = [e for e in entries if e.get("decision") == "local"]
         priced = [e["est_frontier_cost"] for e in local if e.get("est_frontier_cost") is not None]
+        net = [
+            e["est_net_frontier_cost"]
+            for e in entries
+            if e.get("est_net_frontier_cost") is not None
+        ]
         return {
             "receipts": len(entries),
             "routed_local": len(local),
@@ -81,6 +86,10 @@ class Ledger:
                 e.get("input_tokens", 0) + e.get("output_tokens", 0) for e in local
             ),
             "est_frontier_cost_avoided": round(sum(priced), 4) if priced else None,
+            "handoff_tokens": sum(e.get("handoff_tokens", 0) for e in entries),
+            "net_output_tokens_avoided": sum(e.get("output_tokens", 0) for e in local)
+            - sum(e.get("handoff_tokens", 0) for e in entries),
+            "est_net_frontier_cost_avoided": round(sum(net), 4) if net else None,
             "actual_api_spend": 0.0,
             "ledger_verified": ok,
             "ledger_detail": detail,
