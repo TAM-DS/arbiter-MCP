@@ -12,7 +12,8 @@ send as the work would have cost to do.
 
 Subtasks kept with the host, or rejected by validation, still cost their handoff and
 are counted. Dollars appear only with ``--config`` pointing at your own current rates:
-Arbiter ships no prices. Writes ``results/savings_<run file name>``.
+Arbiter ships no prices. Use ``--compare-refs`` to write a separate comparison
+using current checks, leaving the historical reports intact.
 """
 
 from __future__ import annotations
@@ -25,13 +26,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from arbiter.classify import classify  # noqa: E402
+from arbiter import gate  # noqa: E402
+from arbiter.classify import HIGH, classify  # noqa: E402
+from arbiter.inputs import MAX_BYTES  # noqa: E402
 from arbiter.savings import (  # noqa: E402
     estimate_tokens,
     handoff_tokens,
     load_rates,
     net_frontier_cost,
 )
+from arbiter.validate import validate  # noqa: E402
 
 LARGE_PAYLOAD = 1_000  # tokens; a threshold for reporting only, not a routing rule
 
@@ -40,6 +44,11 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("run", type=Path, help="a results/live_*.json file")
     ap.add_argument("--config", type=Path, help="arbiter.toml with your current rates")
+    ap.add_argument(
+        "--compare-refs",
+        action="store_true",
+        help="compare inline and named inputs on saved outputs, without a model",
+    )
     args = ap.parse_args()
 
     live = json.loads(args.run.read_text())
@@ -78,6 +87,58 @@ def main() -> int:
             ),
             "est_net_cost": round(sum(priced), 6) if priced else None,
         }
+
+    if args.compare_refs:
+        # Select by size and policy before looking at outcomes. A rejected call pays too.
+        refs = {
+            t["id"]: t["id"]
+            for t in tasks.values()
+            if LARGE_PAYLOAD <= estimate_tokens(t["payload"])
+            and len(t["payload"].encode()) <= MAX_BYTES
+            and not gate.scan(t["payload"])
+        }
+        comparison = {
+            "source": args.run.name,
+            "method": "Saved responses only. Hold previous rejections with the host. "
+            "Estimate task and payload or reference at four characters/token. "
+            "Exclude previews, setup, tool envelope, review, retries and energy.",
+            "reference_min_tokens": LARGE_PAYLOAD,
+            "reference_ids": sorted(refs),
+            "rates": None if rates is None else rates.__dict__,
+            "recorded_inline": totals(rows),
+        }
+        newly_held = []
+        current_inline, current_refs = [], []
+        for row, run in zip(rows, live["runs"], strict=True):
+            t = tasks[row["id"]]
+            output = run["output"]
+            # The historical run did not retain drafts rejected at the time.
+            if row["decision"] == "local":
+                cls = classify(t["task"], t["payload"], t["kind"])
+                check = validate(cls.effective_kind, output, t["payload"])
+                if cls.level == HIGH or not check.ok or gate.scan(check.output):
+                    newly_held.append(row["id"])
+            avoided = 0 if row["id"] in newly_held else row["output_tokens_avoided"]
+            for dest, ref in ((current_inline, None), (current_refs, refs.get(row["id"]))):
+                handoff = handoff_tokens(t["task"], t["payload"], payload_ref=ref)
+                dest.append(
+                    {
+                        "decision": "host" if row["id"] in newly_held else row["decision"],
+                        "output_tokens_avoided": avoided,
+                        "handoff_tokens": handoff,
+                        "net_output_tokens": avoided - handoff,
+                        "est_net_cost": net_frontier_cost(avoided, handoff, rates),
+                    }
+                )
+        comparison["newly_held"] = newly_held
+        comparison["current_checks_inline"] = totals(current_inline)
+        comparison["current_checks_refs"] = totals(current_refs)
+        out_path = ROOT / "results" / f"comparison_{args.run.name.removeprefix('live_')}"
+        out_path.write_text(json.dumps(comparison, indent=2) + "\n")
+        print(out_path.relative_to(ROOT))
+        for name in ("recorded_inline", "current_checks_inline", "current_checks_refs"):
+            print(name, comparison[name])
+        return 0
 
     local = [r for r in rows if r["decision"] == "local"]
     report = {

@@ -64,9 +64,9 @@ def frontier_cost(input_tokens: int, output_tokens: int, rates: Rates | None) ->
     return round(cost, 6)
 
 
-def handoff_tokens(task: str, payload: str) -> int:
-    """Frontier output tokens the host spends writing the tool call: task plus payload."""
-    return estimate_tokens(task) + estimate_tokens(payload)
+def handoff_tokens(task: str, payload: str, *, payload_ref: str | None = None) -> int:
+    """Estimate task plus the value sent by the host, excluding tool envelope and keys."""
+    return estimate_tokens(task) + estimate_tokens(payload if payload_ref is None else payload_ref)
 
 
 def net_frontier_cost(output_tokens: int, handoff: int, rates: Rates | None) -> float | None:

@@ -18,9 +18,15 @@ import os
 import re
 from dataclasses import asdict, dataclass
 
+from . import __version__
+
 try:  # optional native engine
     import arbiter_gate as _native
 except ImportError:  # pragma: no cover - depends on the environment
+    _native = None
+
+# A stale extension may lack a current policy rule. Auto mode uses Python instead.
+if _native is not None and getattr(_native, "__version__", None) != __version__:
     _native = None
 
 # (rule, category, pattern). Order matters only for readability; every rule runs.
@@ -40,8 +46,8 @@ RULES: list[tuple[str, str, re.Pattern[str]]] = [
         "secret_assignment",
         "secret",
         re.compile(
-            r"(?i)\b(?:api[_-]?key|secret|password|passwd|access[_-]?token)\b['\"]?"
-            r"\s*[:=]\s*['\"][^'\"\s]{8,}['\"]"
+            r"""(?i)\b(?:api[_-]?key|secret|password|passwd|access[_-]?token)\b['"]?"""
+            r"""\s*(?:[:=]\s*['"][^'"\s]{8,}['"]|:\s*[^'"\s#,{}\[\]]{8,})"""
         ),
     ),
     ("email", "pii", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")),
@@ -91,7 +97,7 @@ def engine() -> str:
         return "python"
     if choice == "rust":
         if _native is None:
-            raise RuntimeError("ARBITER_GATE=rust but arbiter_gate is not installed")
+            raise RuntimeError("ARBITER_GATE=rust requires a matching version. Reinstall ./gate-rs")
         return "rust"
     return "rust" if _native is not None else "python"
 

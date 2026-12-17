@@ -1,0 +1,18 @@
+Arbiter-MCP | Offline demo with simulated model responses
+The host is your coding agent. Local drafts undergo static checks only.
+
+[PASS] Test draft -> local  (LOW complexity, local output passed python_syntax+has_tests)
+[PASS] System design -> host  (HIGH complexity: keep with the host agent)
+[PASS] Copied function -> host  (local output failed tests_import_code: tests redefine total instead of importing it)
+[PASS] Sensitive output -> host  (local output contains sensitive content (secret_assignment))
+[PASS] Missing model -> host  (simulated local model unavailable)
+
+Temporary ledger | 5 receipts | verified = True
+
+Same module, same draft | estimated host output tokens
+Draft length = 17 tokens
+Paste the module | handoff 1,402 | net -1,385
+Use its shared name | handoff 8 | net +9
+Net = draft length minus handoff. Tool overhead and review time are excluded.
+
+PASS

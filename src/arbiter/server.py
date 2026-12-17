@@ -13,14 +13,16 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 
-from . import gate
-from .classify import KINDS, classify
+from .classify import KINDS, preview
 from .executor import DEFAULT_HOST, DEFAULT_MODEL, OllamaExecutor
+from .inputs import resolve_payload
 from .ledger import Ledger
 from .router import route
 from .savings import load_rates
 
 TOOL_NAMES = ("route_subtask", "classify_subtask", "savings_report")
+
+_shares: dict[str, str] = {}
 
 mcp = MCPServer(
     "arbiter",
@@ -46,28 +48,51 @@ def _executor() -> OllamaExecutor:
         "validated output, or decision 'host' with the reason the host agent should do "
         "it. Use for unit tests, docstrings, type hints, renames, formatting, commit "
         f"messages and similar. Optional kind: one of {', '.join(sorted(KINDS))}. "
-        "Every call writes a receipt with metadata only, never the payload."
+        "Send payload inline OR use an operator-supplied payload_ref name to save tokens. "
+        "Never pass a path. Each valid route records a metadata-only receipt."
     ),
     annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False),
 )
-def route_subtask(task: str, payload: str = "", kind: str | None = None) -> dict[str, Any]:
-    return route(task, payload, kind, executor=_executor(), ledger=Ledger(), rates=load_rates())
+def route_subtask(
+    task: str, payload: str = "", kind: str | None = None, payload_ref: str | None = None
+) -> dict[str, Any]:
+    return route(
+        task,
+        payload,
+        kind,
+        executor=_executor(),
+        ledger=Ledger(),
+        rates=load_rates(),
+        payload_ref=payload_ref,
+        shares=_shares,
+    )
 
 
 @mcp.tool(
     description=(
-        "Preview a routing decision without running anything: complexity level with "
-        "reasons, and whether the payload holds secrets or personal data. Writes nothing."
+        "Preview complexity, sensitivity and estimated handoff tokens. Use payload_chars "
+        "alone before pasting large content (no payload scan), or payload_ref for a shared "
+        "snapshot. Optionally give expected_output_tokens to estimate net output tokens. "
+        "Writes nothing."
     ),
     annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False),
 )
-def classify_subtask(task: str, payload: str = "", kind: str | None = None) -> dict[str, Any]:
-    findings = gate.scan(f"{task}\n{payload}")
-    return {
-        "complexity": classify(task, payload, kind).to_dict(),
-        "sensitivity": gate.sensitivity(findings),
-        "findings": [f.to_dict() for f in findings],
-    }
+def classify_subtask(
+    task: str,
+    payload: str = "",
+    kind: str | None = None,
+    payload_ref: str | None = None,
+    payload_chars: int | None = None,
+    expected_output_tokens: int | None = None,
+) -> dict[str, Any]:
+    return preview(
+        task,
+        resolve_payload(payload, payload_ref, _shares),
+        kind,
+        payload_ref=payload_ref,
+        payload_chars=payload_chars,
+        expected_output_tokens=expected_output_tokens,
+    )
 
 
 @mcp.tool(
@@ -83,8 +108,13 @@ def savings_report() -> dict[str, Any]:
     return Ledger().summary()
 
 
-def main() -> None:
-    mcp.run("stdio")
+def main(shares: dict[str, str] | None = None) -> None:
+    global _shares
+    _shares = shares or {}
+    try:
+        mcp.run("stdio")
+    finally:
+        _shares = {}
 
 
 if __name__ == "__main__":

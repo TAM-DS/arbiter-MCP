@@ -51,6 +51,11 @@ def _is_loopback(host_url: str) -> bool:
         return False
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
 class OllamaExecutor:
     def __init__(
         self,
@@ -59,6 +64,9 @@ class OllamaExecutor:
         timeout: float = 120.0,
         num_ctx: int = DEFAULT_NUM_CTX,
     ):
+        parsed = urlparse(host)
+        if parsed.scheme not in ("http", "https") or parsed.username is not None:
+            raise ValueError("Use a local HTTP(S) endpoint without credentials")
         if not _is_loopback(host):
             raise ValueError(f"Arbiter only runs local models; refusing non-loopback host {host}")
         self.model = model
@@ -82,14 +90,21 @@ class OllamaExecutor:
             method="POST",
         )
         start = time.monotonic()
+        # Keep the request on loopback even with proxy variables or redirects.
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:  # noqa: S310
+            with opener.open(req, timeout=self.timeout) as resp:
                 data = json.loads(resp.read())
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            raise ExecutorUnavailable(f"local model unavailable: {exc}") from exc
+        except (OSError, ValueError) as exc:
+            raise ExecutorUnavailable("local model unavailable or invalid response") from exc
+        if not isinstance(data, dict) or not isinstance(data.get("response"), str):
+            raise ExecutorUnavailable("local model returned an invalid response")
+        count = data.get("eval_count")
+        if count is not None and (type(count) is not int or count < 0):
+            raise ExecutorUnavailable("local model returned an invalid token count")
         return Generation(
-            text=str(data.get("response", "")),
+            text=data["response"],
             model=self.model,
-            output_tokens=data.get("eval_count"),
+            output_tokens=count,
             seconds=round(time.monotonic() - start, 3),
         )

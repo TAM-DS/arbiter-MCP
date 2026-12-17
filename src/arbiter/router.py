@@ -8,11 +8,13 @@ done anyway.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from . import gate
 from .classify import HIGH, classify
 from .executor import Executor, ExecutorUnavailable
+from .inputs import resolve_payload
 from .ledger import Ledger, sha256_text
 from .savings import Rates, estimate_tokens, frontier_cost, handoff_tokens, net_frontier_cost
 from .validate import CODE_KINDS, validate
@@ -48,17 +50,21 @@ def route(
     executor: Executor | None,
     ledger: Ledger | None,
     rates: Rates | None = None,
+    payload_ref: str | None = None,
+    shares: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
+    payload = resolve_payload(payload, payload_ref, shares)
     findings = gate.scan(f"{task}\n{payload}")
     sens = gate.sensitivity(findings)
     cls = classify(task, payload, kind)
     vkind = cls.effective_kind
     prompt = build_prompt(task, payload, vkind)
     input_tokens = estimate_tokens(prompt)
-    handoff = handoff_tokens(task, payload)
+    handoff = handoff_tokens(task, payload, payload_ref=payload_ref)
 
     result: dict[str, Any] = {
         "decision": "host",
+        "input_mode": "reference" if payload_ref is not None else "inline",
         "complexity": cls.to_dict(),
         "sensitivity": sens,
         "findings": [f.to_dict() for f in findings],
@@ -78,7 +84,9 @@ def route(
             "service. Findings list rule names only."
         )
 
+    reason_code = "model_unavailable"
     if cls.level == HIGH:
+        reason_code = "high_complexity"
         result["reason"] = "HIGH complexity: keep with the host agent"
     elif executor is None:
         result["reason"] = "no local executor configured"
@@ -99,9 +107,11 @@ def route(
                 output_findings=[f.to_dict() for f in out_findings],
             )
             if check.ok and out_findings:
+                reason_code = "sensitive_output"
                 rules = ", ".join(sorted({f.rule for f in out_findings}))
                 result["reason"] = f"local output contains sensitive content ({rules})"
             elif check.ok:
+                reason_code = "accepted"
                 result.update(
                     decision="local",
                     output=check.output,
@@ -110,6 +120,7 @@ def route(
                     est_net_frontier_cost=net_frontier_cost(out_tokens, handoff, rates),
                 )
             else:
+                reason_code = "validation_failed"
                 result["reason"] = f"local output failed {check.check}: {check.detail}"
 
     if ledger is not None:
@@ -126,13 +137,19 @@ def route(
                 "validated_as": vkind,
                 "payload_sha256": sha256_text(f"{task}\n{payload}"),
                 "model": result["model"],
-                "validation": result["validation"],
+                # Exception text and validator details can quote source identifiers.
+                "input_mode": result["input_mode"],
+                "validation": (
+                    {k: result["validation"][k] for k in ("ok", "check")}
+                    if result["validation"]
+                    else None
+                ),
                 "input_tokens": input_tokens,
                 "output_tokens": result["output_tokens"],
                 "est_frontier_cost": result["est_frontier_cost"],
                 "handoff_tokens": handoff,
                 "est_net_frontier_cost": result["est_net_frontier_cost"],
-                "reason": result.get("reason"),
+                "reason": reason_code,
             }
         )
         result["receipt"] = {"seq": receipt["seq"], "hash": receipt["hash"]}

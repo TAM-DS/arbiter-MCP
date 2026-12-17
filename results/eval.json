@@ -1,13 +1,12 @@
 {
   "subtasks": 40,
   "complexity": {
-    "arbiter_accuracy": 0.925,
+    "arbiter_accuracy": 0.95,
     "baseline_accuracy": 0.4,
-    "arbiter_under_routed": 3,
+    "arbiter_under_routed": 2,
     "baseline_under_routed": 22,
     "confusion": {
-      "HIGH->HIGH": 12,
-      "HIGH->MEDIUM": 1,
+      "HIGH->HIGH": 13,
       "LOW->LOW": 16,
       "MEDIUM->LOW": 2,
       "MEDIUM->MEDIUM": 9
@@ -22,12 +21,6 @@
     "precision": 1.0
   },
   "misses": [
-    {
-      "id": "t30",
-      "task": "Choose the right partitioning strategy for this table",
-      "expected": "HIGH",
-      "got": "MEDIUM"
-    },
     {
       "id": "t31",
       "task": "Write unit tests for this handler module",

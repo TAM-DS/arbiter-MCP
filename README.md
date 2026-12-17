@@ -1,48 +1,89 @@
 # Arbiter-MCP
 
-**Spend frontier tokens on hard problems, not on boilerplate.**
+[![CI](https://github.com/TAM-DS/arbiter-MCP/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/TAM-DS/arbiter-MCP/actions/workflows/ci.yml)
 
-Python MCP server · optional Rust policy gate (PyO3) · local models via Ollama · $0 API spend
+**When does a free local model cost more than doing the work yourself?**
 
-Arbiter is an MCP server for coding agents such as Claude Code. When the agent has a routine subtask (unit tests, docstrings, type hints, a rename, a commit message), it can hand it to Arbiter. Arbiter decides whether a free model running on your own machine can do the job. If it can, and the output passes validation, the agent gets the result at $0 API spend. If not, Arbiter says so and the agent does the work itself.
+In one recorded example, pasting a module into a tool call would cost an estimated 5,085 host output tokens for a 160-token test draft. Most of that request was the file itself. Arbiter can now pass a short name for a file you explicitly share, while the local model still gets the full source.
 
-Arbiter never calls a paid API. The worst any of its decisions can do is leave the host agent to do the work it would have done anyway, plus the tokens it spent handing the subtask off. That handoff is real, and [it decides whether Arbiter saves anything](#does-it-save-money-net-of-the-handoff).
+**[Try three decisions on GitHub](docs/walkthrough.md)** · [Run the offline demo](#run-the-offline-demo) · [Check the math](#what-changed-with-shared-inputs) · [Connect a model](#connect-a-local-model)
 
-```
-host agent ──route_subtask──▶ policy gate ──▶ classifier ──▶ HIGH? ──yes──▶ "host": do it yourself
-                               secrets/PII     rules with     │
-                               flagged         reasons        no
-                                                              ▼
-                                       local model (Ollama, loopback only)
-                                                              ▼
-                                       static validation ──fail──▶ "host", with the reason
-                                                              │ pass
-                                                              ▼
-                                       "local": validated output + receipt
-                                                              ▼
-                                       hash-chained ledger (metadata only)
+Arbiter is a Python Model Context Protocol (MCP) server. It helps a coding agent decide which routine tasks to send to a local model through Ollama. Design work stays with the host agent. If the model is missing or a draft fails validation, the host gets a reason and takes over. Arbiter records a receipt for each routing decision. An optional Rust extension runs the same policy rules as Python.
+
+## Run the offline demo
+
+[Download the ZIP](https://github.com/TAM-DS/arbiter-MCP/archive/refs/heads/main.zip), extract it and open a terminal in the folder containing `demo.py`. With Python 3.11 or newer, run this command on macOS or Linux.
+
+```bash
+python3 demo.py
 ```
 
-Arbiter proposes a route. Validation decides whether local output is good enough. The host agent and its user decide what happens.
+On Windows, use `py -3 demo.py`. No package installation, model download, network connection or API key is needed after extraction. The demo uses **simulated model responses** with the real router, policy gate, static validators and a temporary ledger. It never touches your normal receipts.
+
+| Example | Expected decision | Why |
+| --- | --- | --- |
+| A test draft imports the function | Local draft | Passes structural checks and still needs review |
+| A distributed system design | Host | Requires judgment |
+| Tests copy the original function | Host | They could pass even if the real code breaks |
+| YAML output repeats a password | Host | The policy gate withholds the draft |
+| The local model is unavailable | Host | The agent can continue without it |
+
+Look for five passing cases, a verified ledger and a final `PASS`. [See the recorded terminal output](docs/demo-output.txt). Use `python3 demo.py --json` for machine-readable results.
+
+## What changed with shared inputs
+
+I replayed [40 saved results](results/live_qwen2.5-coder_7b_run2.json) using the same tasks and labels. I counted the handoff on **every** call, including rejected drafts. Two inputs were large enough to qualify for the comparison, one accepted and one rejected.
+
+| Scenario | Local drafts accepted | Estimated output avoided | Handoff tokens | Net output tokens |
+| --- | ---: | ---: | ---: | ---: |
+| Original run, pasted files | 23 | 1,891 | 10,980 | −9,089 |
+| Current checks, pasted files | 21 | 1,603 | 10,980 | −9,377 |
+| Current checks, two shared names | 21 | 1,603 | 832 | **+771** |
+
+**Both replay scenarios retained the same 21 drafts.** Replacing two 20,300-character payloads with `t31` and `t32` reduced the estimated handoff by 10,148 tokens. The other 38 calls stayed inline. The comparison selects eligible inputs of at least 1,000 estimated tokens before looking at their outcomes. Sharing is always opt-in.
+
+These are estimates from saved responses at four characters per token. Previously rejected drafts stayed with the host. There was no new generation. The estimate assumes an accepted draft replaces the same amount of host output. It excludes tool framing, setup, preview calls, review, retries, electricity and the host's input cost. A draft can pass static checks and still be wrong. **Actual dollar savings remain unverified.**
+
+[Inspect the comparison](results/comparison_qwen2.5-coder_7b_run2.json) or reproduce it with Python alone.
+
+```bash
+python3 scripts/savings_estimate.py results/live_qwen2.5-coder_7b_run2.json --compare-refs
+```
+
+## How a decision works
+
+```mermaid
+flowchart TD
+    A[Task and inline text or shared name] --> B[Resolve input and flag sensitive data]
+    B --> C{High complexity?}
+    C -->|Yes| H[Return to host]
+    C -->|No| D[Try local model]
+    D -->|Unavailable| H
+    D -->|Draft| E{Static and policy checks pass?}
+    E -->|No| H
+    E -->|Yes| F[Return draft for review]
+    H --> G[Record decision and token estimates]
+    F --> G
+```
 
 ## Results
 
-Offline evaluation on 40 hand-labeled subtasks, no model and no network ([`scripts/run_eval.py`](scripts/run_eval.py), [`results/eval.json`](results/eval.json)):
+Offline evaluation on 40 hand-labeled subtasks, without a model or network ([`scripts/run_eval.py`](scripts/run_eval.py), [`results/eval.json`](results/eval.json)):
 
 | Measure | Arbiter | Size-only baseline |
 | --- | --- | --- |
-| Complexity level correct | **92%** (37/40) | 40% (16/40) |
-| Hard work sent too low | **3** | 22 |
+| Complexity level correct | **95%** (38/40) | 40% (16/40) |
+| Tasks classified below their label | **2** | 22 |
 | Gate recall on seeded secrets and PII | **1.0** (6/6) | n/a |
 | Gate false positives on clean payloads | **0** (0/34) | n/a |
 
 The first run found a real gate bug: JSON-style `"password": "..."` keys slipped past (recall 0.83). It's fixed, a test was added, and the change is logged in [`docs/eval-log.md`](docs/eval-log.md).
 
-**What the misses mean.** One is a real weakness: "Choose the right partitioning strategy" contains no trigger word, so it falls to MEDIUM and gets a local attempt with weak validation. The other two are my own label errors. I left them in the score rather than relabel after seeing results. I also wrote both the rules and the labels, so this set measures whether the rules do what I intended, not how they hold up on someone else's tasks.
+**How to interpret the score.** I wrote the rules and labels. After seeing a partitioning decision classified too low, I added a rule for partitioning and sharding strategy. Accuracy rose from 37 to 38 on these same 40 examples. The two remaining misses, `t31` and `t32`, were labeled MEDIUM despite falling below the size threshold. The original labels remain unchanged. This is an in-sample result.
 
-### Live runs on a laptop: `qwen2.5-coder:7b`, MacBook Air M5
+### Earlier live runs on a MacBook Air M5 with `qwen2.5-coder:7b`
 
-28 of the 40 subtasks go to the local model; the 12 HIGH ones stay with the host. Median local time is **about 2 seconds**, at $0 API spend.
+At the time of these runs, 28 of the 40 subtasks went to the local model and 12 stayed with the host. Median local time was about two seconds. These historical results predate the changes above.
 
 | | Run 1 recorded | Run 1 re-scored with new checks | Run 2 (new checks + prompt) |
 | --- | --- | --- | --- |
@@ -52,10 +93,11 @@ The first run found a real gate bug: JSON-style `"password": "..."` keys slipped
 
 **Run 1's 28/28 was hollow.** Most outputs got only a "not empty" check. A hand review found unit tests that tested a pasted copy of the function, "add type hints" that changed a signature, "add docstrings" that dropped most of a file, and outputs that repeated a secret. Four static checks were built from those failures ([`docs/eval-log.md`](docs/eval-log.md)).
 
-**Run 2** used those checks plus a unit-test prompt that asks the model to import the code. All five rejections were real problems. Three problems still passed:
+**Run 2** used those checks plus a unit-test prompt that asks the model to import the code. All five rejections were real problems. Three problems still passed.
+
 - **A unit test with a wrong expected value** (`== 40` where the answer is 35). It parses, defines tests and imports the code, so no static check can see it. Only running the tests would catch it, and Arbiter deliberately never runs model output. That's the boundary of static validation, so treat local test output as a draft to run, not a result to trust.
-- A password repeated unquoted in YAML: a known gate gap.
-- The known routing miss: a judgment question with no trigger word.
+- A password repeated unquoted in YAML. The current gate catches this example.
+- A partitioning strategy question. The current rule keeps it with the host.
 
 Results files: [run 1](results/live_qwen2.5-coder_7b_run1.json) · [run 2](results/live_qwen2.5-coder_7b_run2.json).
 
@@ -72,13 +114,7 @@ Counted on live run 2 with the same 4-characters-per-token estimate Arbiter uses
 | Kept with host or rejected (handoff still paid) | 17 | 0 | 5,438 | **−5,438** |
 | All 40 | 40 | 1,891 | 10,980 | **−9,089** |
 
-**What this says:**
-- **Arbiter pays off when the input is short and the output is long**: unit tests for a small function, scaffolding, regex, SQL. 13 of the 23 local passes saved tokens net.
-- **A large payload sinks it.** Unit tests for a 5,000-token file cost the host about 5,000 tokens to send and saved 160. The 700-function docstring task (`t32`, rejected) cost about as much to send and saved nothing.
-- **Every call pays its handoff, even when the host keeps the work.** In real use the host decides what to send, so this eval, which sends all 40 subtasks, is a worst case for that row.
-- **The volumes here are tiny.** +1,274 net output tokens is cents at any current frontier price. The point of the table is the shape of the result, not the dollar figure.
-
-That's why `savings_report` now reports savings both ways: gross, and net of the handoff on every call. The fix the numbers point to is on the [roadmap](#roadmap): let the host pass a file path instead of the file's contents.
+The original evaluation sent every task through the tool, including two large inputs. That exposed how easily one long request can erase the gains on many small tasks. The [updated comparison](#what-changed-with-shared-inputs) keeps all 40 calls and changes how those two inputs cross the tool boundary.
 
 ## Why Rust, and exactly where
 
@@ -123,9 +159,9 @@ Known limitation, shared by both engines: the card-number rule allows spaces and
 ## Design decisions
 
 - **Explainable rules, not a learned router.** Every decision returns its reasons ("task mentions root cause", "payload ~7,000 tokens exceeds 6,000"), so a person can disagree with a rule rather than argue with a score.
-- **Validation is static.** Code is parsed with `ast`, never run. Unit tests must define `test_` functions and must import the code under test rather than copy it. Docstring, comment, type-hint and formatting edits must preserve behavior: the output's syntax tree, ignoring docstrings and annotations, must match the input's. Local output also passes back through the gate. These checks catch structural damage; they don't prove an answer is correct.
-- **Local means local.** The executor refuses any host that isn't a loopback address, so a misconfigured URL can't send a payload off the machine.
-- **The gate flags; it doesn't pretend.** The host agent has already seen the payload. The gate labels sensitive content, adds a "do not forward" advisory and keeps matched text out of every receipt. That is what will matter once a remote tier exists.
+- **Validation is static.** Code is parsed with `ast`, never run. The unit-test check looks for functions starting with `test` and rejects duplicate top-level definitions. It cannot prove the test exercises the intended implementation. Docstring, comment, type-hint and formatting edits must preserve behavior: the output's syntax tree, ignoring docstrings and annotations, must match the input's. Local output also passes back through the gate. These checks catch structural damage; they don't prove an answer is correct.
+- **Local means local.** The executor requires a loopback address, bypasses environment proxies and refuses redirects. Use a trusted local Ollama instance and local model.
+- **The gate treats inputs and outputs separately.** Inline sensitive data carries an advisory and can still reach the local model. The snapshot loader rejects flagged files. Output findings prevent a draft from being returned.
 - **No default prices.** Rates change, and a default would quietly go stale. Savings stay `null` until you put your provider's current published rates in `arbiter.toml` (see [`arbiter.example.toml`](arbiter.example.toml)). Token counts are always reported.
 - **Savings are counted net, not just gross.** Every receipt records the handoff tokens the host spent calling Arbiter, including calls that end with `host`. A saving that ignores what it cost to get it isn't a saving.
 - **Receipts are tamper-evident.** Each ledger line carries the hash of the line before it. Payloads are stored only as SHA-256 digests.
@@ -138,62 +174,96 @@ Known limitation, shared by both engines: the card-number rule allows spaces and
 | No `eval`/`exec`, no subprocess, no paid-API client anywhere in `src/` | `tests/test_invariants.py` (AST scan) |
 | Each gate rule fires; findings never contain the secret | `tests/test_gate.py` |
 | Rust and Python gates return identical findings (540 inputs) | `tests/test_gate_parity.py` |
-| Rust gate: lookahead replacements, Luhn, masking, `splitlines` parity | `cargo test` (5 tests) |
+| Rust gate: lookahead replacements, Luhn, masking, `splitlines` parity | `cargo test` (6 tests) |
 | Rust gate holds linear time on a ReDoS pattern; Python does not | `scripts/bench_gate.py` (measured, not asserted) |
 | HIGH work never reaches the local model | `tests/test_router.py` |
 | Invalid output, missing tests, or no local model all fall back to `host` | `tests/test_router.py` |
 | Tests that copy the code, edits that change behavior, and outputs that leak a secret all fall back to `host` | `tests/test_validate_checks.py` |
-| The new checks catch the failures from live run 1 | `scripts/rescore_live.py`: 21/28, 6 of 8 caught |
+| Historical checks on live run 1 | [At the time](docs/eval-log.md), 21/28 passed and 6 of 8 problems were caught |
 | Live run 2 with the new checks | 23/28; 5 of 5 rejections justified; 3 problems passed ([`docs/eval-log.md`](docs/eval-log.md)) |
 | Receipts never store the payload or a matched secret | `tests/test_router.py` |
 | Every call records its handoff; net savings charge it, and a host decision is a net cost | `tests/test_router.py`, `tests/test_savings.py`, `tests/test_ledger.py` |
-| Editing or deleting a ledger entry is detected | `tests/test_ledger.py` |
+| Editing an entry or deleting one in the middle breaks the chain | `tests/test_ledger.py` |
 | Remote executor hosts are refused | `tests/test_validate_executor.py` |
 | Validation does not execute code | `tests/test_validate_executor.py` |
-| Works end to end over MCP stdio | Run by hand with the MCP Python client. **No automated test yet.** |
+| Works end to end over MCP stdio | [Automated MCP client and server test](tests/test_mcp_stdio.py) with a loopback Ollama fixture |
 | Local-model output quality | Two live runs, every output hand-reviewed. **Not in CI**: it needs a local model. |
 
-80 Python tests and 5 Rust tests, all offline. CI runs the Python suite on 3.11–3.13. A separate job builds the Rust gate, runs `cargo fmt`, `clippy -D warnings` and `cargo test`, then reruns the full Python suite on the Rust engine with parity required.
+CI installs the package on Python 3.11–3.13, runs the offline demo, exercises all three MCP tools through a real client and checks the recorded comparison. A separate job builds the Rust extension, runs Rust tests and requires Python/Rust gate parity.
 
-## Quick start
+The hash chain detects inconsistent records. Detecting a removed suffix or an entirely replaced ledger would require a separately trusted copy of its last hash.
+
+## Connect a local model
+
+The offline demo above is the fastest way to review this project. To use the MCP server, open the extracted project directory. The following example uses Python 3.12 on macOS or Linux.
 
 ```bash
-# 1. A local model
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install .
+python -m arbiter demo
+python -m arbiter classify "Write unit tests for this handler module" --payload-chars 20300 --expected-output-tokens 160
+```
+
+If the shell cannot find `arbiter`, use `python -m arbiter` from the same environment. The preview above estimates an inline handoff of 5,085 tokens and a net loss of 4,925 tokens if the draft passes. It marks the unseen payload as unscanned. Use `--payload-file` instead of `--payload-chars` to inspect a local file and estimate the cost of pasting it.
+
+For live generation, install and start Ollama locally, then pull the model. With Claude Code installed, run the registration command once. The absolute path keeps the server tied to your Python environment.
+
+```bash
 ollama pull qwen2.5-coder:7b
-
-# 2. Arbiter
-pip install -e ".[dev]"
-pytest -q
-python scripts/run_eval.py
-python scripts/savings_estimate.py results/live_qwen2.5-coder_7b_run2.json
-
-# Optional: the Rust gate (needs a Rust toolchain)
-pip install ./gate-rs
-python scripts/bench_gate.py
-
-# 3. Register with Claude Code
-claude mcp add arbiter -- arbiter serve
+claude mcp add arbiter -- "$PWD/.venv/bin/python" -m arbiter serve
 ```
 
-Environment variables: `ARBITER_MODEL` (default `qwen2.5-coder:7b`), `ARBITER_OLLAMA_HOST` (default `http://localhost:11434`, loopback only), `ARBITER_LEDGER` (default `~/.arbiter/ledger.jsonl`), `ARBITER_CONFIG` (default `arbiter.toml`).
+With another MCP client, configure the same Python executable and arguments `-m arbiter serve` over standard input and output. A server started directly in the terminal waits for a client. For an interactive terminal check, use `python -m arbiter demo`.
+
+### Share a selected input
+
+By default, MCP clients have no file lookup. To share a file, add `--share NAME=FILE` to the server arguments at startup. For example, this command shares only the included example configuration.
 
 ```bash
-arbiter classify "write unit tests for total()" --kind unit_tests
-arbiter report
-arbiter verify
+python -m arbiter serve --share sample="$PWD/arbiter.example.toml"
 ```
+
+Tell the agent the name `sample`. It can then pass these arguments to `classify_subtask` or `route_subtask`.
+
+```json
+{"task": "Summarize this example configuration", "payload_ref": "sample"}
+```
+
+- The operator selects each file. The server reads it once before starting. Restart to refresh a snapshot. Each file must be regular UTF-8 text up to 64 KiB. The loader rejects symlinks, duplicate names and content flagged by the gate.
+- A name is a lookup into those snapshots. The MCP request cannot specify a filesystem path. Use either `payload` or `payload_ref`. The classifier and local model see the full content either way.
+- Share only files the connected client may see. A model can repeat file contents in its output, and pattern checks can miss sensitive material. Keep secrets out of shared inputs.
+- For a size-only preview, pass `payload_chars` and optionally `expected_output_tokens` to `classify_subtask`. The estimate covers a future routing call. Preview calls write no receipts and may themselves cost host tokens.
+
+### Receipts and configuration
+
+```bash
+python -m arbiter report
+python -m arbiter verify
+```
+
+The ledger defaults to `~/.arbiter/ledger.jsonl`. Set `ARBITER_LEDGER` to change it. `ARBITER_MODEL` defaults to `qwen2.5-coder:7b` and `ARBITER_OLLAMA_HOST` to `http://localhost:11434`. Configure your own rates in `arbiter.toml` or set `ARBITER_CONFIG` to its path. Dollar estimates are null without rates. Reports count routing calls only.
+
+### Development and optional Rust gate
+
+```bash
+python -m pip install -e ".[dev]"
+python -m pytest -q
+ruff check .
+python scripts/run_eval.py
+python scripts/savings_estimate.py results/live_qwen2.5-coder_7b_run2.json --compare-refs
+```
+
+With a Rust toolchain, run `python -m pip install ./gate-rs` and `python scripts/bench_gate.py`. Keep the Python and Rust packages at the same version. Automatic mode falls back to Python when the extension is missing or outdated. `ARBITER_GATE=rust` requires a matching build.
 
 ## Related work
 
-Model routing isn't new. RouteLLM learns routers between a strong and a weak model, LiteLLM is a proxy across many providers, and OpenRouter can pick a model automatically. Arbiter is narrower. It runs as an MCP tool inside the agent, it keeps everything on your machine at $0, it applies a policy gate before routing, and it leaves an auditable receipt for every decision.
+Model routing isn't new. RouteLLM learns routers between a strong and a weak model, LiteLLM is a proxy across many providers, and OpenRouter can pick a model automatically. Arbiter is narrower. It uses a local executor and records decisions and estimated handoff costs. The connected host agent may use a paid service.
 
 ## Roadmap
 
-- **Pass a file path instead of the file's contents.** The handoff numbers above show inline payloads are where the savings go. A path costs the host a few tokens; Arbiter would read the file locally, read-only.
-- Tell the host up front when a payload would cost more to send than the work is worth, using `classify_subtask` before any tokens are spent on the full call.
 - `qwen2.5-coder:14b` on the same 40 subtasks, for a cost-versus-quality comparison.
 - An opt-in, sandboxed way for the *user* to run generated tests, outside Arbiter, to catch wrong assertions.
-- Catch unquoted secrets (`password: value`) in both gate engines.
 - Stronger validation for MEDIUM text tasks, which today only checks that the output isn't empty.
 - Configurable gate rules (TOML). Rust's linear-time engine is what makes user-written patterns safe to accept.
 

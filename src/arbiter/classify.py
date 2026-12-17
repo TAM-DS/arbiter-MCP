@@ -9,7 +9,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from .savings import estimate_tokens
+from . import gate
+from .savings import estimate_tokens, handoff_tokens
 
 LOW, MEDIUM, HIGH = "LOW", "MEDIUM", "HIGH"
 _ORDER = [LOW, MEDIUM, HIGH]
@@ -42,7 +43,8 @@ _LOW_WORDS = re.compile(
 )
 _HIGH_WORDS = re.compile(
     r"\b(architect\w*|design|security|threat model|vulnerab\w*|concurren\w*|race condition|"
-    r"deadlock|distributed|migrat\w*|root cause|debug\w*|performance|optimi[sz]e|"
+    r"(?:partition(?:ing)?|sharding) strateg(?:y|ies)|deadlock|distributed|"
+    r"migrat\w*|root cause|debug\w*|performance|optimi[sz]e|"
     r"across (?:the )?(?:codebase|modules|services)|auth\w*|cryptograph\w*|trade-?offs?)\b",
     re.I,
 )
@@ -99,8 +101,11 @@ def _bump(level: str) -> str:
 
 
 def classify(task: str, payload: str = "", kind: str | None = None) -> Classification:
+    return _classify(task, estimate_tokens(payload), kind)
+
+
+def _classify(task: str, tokens: int, kind: str | None) -> Classification:
     reasons: list[str] = []
-    tokens = estimate_tokens(payload)
 
     if kind is not None:
         if kind not in KINDS:
@@ -142,3 +147,48 @@ def length_only_baseline(task: str, payload: str = "") -> str:
     if tokens < 1500:
         return MEDIUM
     return HIGH
+
+
+def preview(
+    task: str,
+    payload: str = "",
+    kind: str | None = None,
+    *,
+    payload_ref: str | None = None,
+    payload_chars: int | None = None,
+    expected_output_tokens: int | None = None,
+) -> dict[str, object]:
+    """Estimate a future route call. A size-only preview has no payload to scan."""
+    if payload_chars is not None:
+        if payload or payload_ref is not None or payload_chars < 0:
+            raise ValueError("use nonnegative payload_chars instead of a payload or reference")
+        tokens = (payload_chars + 3) // 4
+        handoff = estimate_tokens(task) + tokens
+    else:
+        tokens = estimate_tokens(payload)
+        handoff = handoff_tokens(task, payload, payload_ref=payload_ref)
+    cls = _classify(task, tokens, kind)
+    findings = gate.scan(f"{task}\n{payload}")
+    net = None
+    if expected_output_tokens is not None:
+        if expected_output_tokens < 0:
+            raise ValueError("expected_output_tokens must be nonnegative")
+        net = expected_output_tokens - handoff
+    if cls.level == HIGH:
+        advice = "keep_with_host"
+    elif net is not None and net <= 0:
+        advice = "shorten_handoff_or_keep_with_host"
+    else:
+        advice = "eligible_for_local_attempt"
+    return {
+        "complexity": cls.to_dict(),
+        "sensitivity": "unknown"
+        if payload_chars is not None and not findings
+        else gate.sensitivity(findings),
+        "findings": [f.to_dict() for f in findings],
+        "payload_scanned": payload_chars is None,
+        "handoff_tokens": handoff,
+        "min_output_tokens_for_positive_net": handoff + 1,
+        "net_output_tokens_if_accepted": net if cls.level != HIGH else None,
+        "advice": advice,
+    }
