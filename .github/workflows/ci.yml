@@ -1,5 +1,7 @@
 name: CI
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
 jobs:
   python:
     runs-on: ubuntu-latest
@@ -11,11 +13,24 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - run: pip install -e ".[dev]"
+      - name: Run demo without installed packages
+        run: |
+          python -I -S demo.py | tee "$RUNNER_TEMP/demo.txt"
+          diff -u docs/demo-output.txt "$RUNNER_TEMP/demo.txt"
+      - name: Install and test the packaged entry points
+        run: |
+          python -m pip install ".[dev]"
+          cd "$RUNNER_TEMP"
+          python -I -m arbiter demo --json
+          arbiter classify "Write unit tests" --payload-chars 20300 --expected-output-tokens 160
       - run: ruff check .
-      - run: pytest -q
+      - name: Run Python tests including MCP stdio
+        run: python -m pytest -q -ra
       - run: python scripts/run_eval.py
-      - run: git diff --exit-code results/eval.json
+      - name: Reproduce the saved handoff comparison
+        run: |
+          python scripts/savings_estimate.py results/live_qwen2.5-coder_7b_run2.json --compare-refs
+          git diff --exit-code results/eval.json results/comparison_qwen2.5-coder_7b_run2.json
 
   rust-gate:
     runs-on: ubuntu-latest

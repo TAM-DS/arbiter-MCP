@@ -159,3 +159,25 @@ What changed because of it: receipts now record `handoff_tokens` and
 ones. No routing rule, label or validator changed, so every earlier score stands.
 Next: accept a file path instead of inline contents (roadmap).
 
+
+## December 17, 2026 · Named inputs and two policy changes
+
+The original 40 labels and both recorded live runs remain unchanged.
+
+- The earlier classifier sent `t30`, a partitioning decision, to a local model. Partitioning and sharding strategy now qualify as design work. The same 40 tasks scored 38 correct, up from 37. The two size-label disagreements remain in the score. This is a targeted regression check on a known set.
+- The output gate missed the unquoted YAML credential in `t36`. Both gate engines now catch a single unquoted value of at least eight characters in this form. This rule is a pattern check with limited coverage.
+- Of 23 previously accepted drafts in run 2, 22 passed the current validators. Current routing also keeps `t30` with the host, leaving 21 accepted in the replay. Original rejections remain with the host because their drafts were unavailable. One retained draft still asserts an incorrect expected value.
+
+### Estimated handoff cost
+
+The [comparison](../results/comparison_qwen2.5-coder_7b_run2.json) uses the original task text and saved responses. Input eligibility uses payload size and policy findings, independently of the routing outcome. The two qualifying payloads, `t31` and `t32`, are 20,300 characters each. The host can refer to each by its three-character ID if the operator has shared it.
+
+| Same 40 tasks | Accepted | Estimated output avoided | Estimated handoff | Net output tokens |
+| --- | ---: | ---: | ---: | ---: |
+| Historical inline | 23 | 1,891 | 10,980 | −9,089 |
+| Updated checks, inline | 21 | 1,603 | 10,980 | −9,377 |
+| Updated checks, named inputs | 21 | 1,603 | 832 | +771 |
+
+Net output tokens equal estimated draft length avoided minus the task and inline content or name sent in all 40 calls. The comparison excludes setup, keys, tool framing, previews, input costs, retries, review and power. It assumes unchanged local responses and gives each accepted draft full credit, even when a human would edit it. No new live generation or provider billing took place.
+
+Reproduce with `python scripts/savings_estimate.py results/live_qwen2.5-coder_7b_run2.json --compare-refs`.

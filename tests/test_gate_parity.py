@@ -41,6 +41,8 @@ PIECES = [
     "912-34-5678",
     "4111 1111 1111 1111",
     "4111-1111-1111-1112",
+    "password: samplevalue",
+    "ACCESS_TOKEN: abcde12345 # demo",
     "def f(x):",
     "return x",
     "café",

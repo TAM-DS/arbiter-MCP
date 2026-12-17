@@ -1,7 +1,7 @@
 """Hash-chained, append-only receipt log.
 
-Each line carries the hash of the line before it, so editing, deleting or reordering
-any entry breaks verification. Receipts hold metadata only: the payload is stored as a
+Each line carries the hash of its predecessor. A trusted external head hash would be
+needed to detect truncation or wholesale replacement. The payload is stored as a
 SHA-256 digest, and gate findings keep their rule names, never the matched text.
 """
 

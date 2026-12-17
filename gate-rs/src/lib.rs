@@ -65,7 +65,7 @@ fn rules() -> &'static [Rule] {
             r(
                 "secret_assignment",
                 "secret",
-                r#"(?i)\b(?:api[_-]?key|secret|password|passwd|access[_-]?token)\b['"]?\s*[:=]\s*['"][^'"\s]{8,}['"]"#,
+                r##"(?i)\b(?:api[_-]?key|secret|password|passwd|access[_-]?token)\b['"]?\s*(?:[:=]\s*['"][^'"\s]{8,}['"]|:\s*[^'"\s#,{}\[\]]{8,})"##,
                 always,
             ),
             r("email", "pii", r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b", always),
@@ -213,6 +213,11 @@ mod tests {
     fn luhn_filters_cards() {
         assert_eq!(rules_in("4111 1111 1111 1111"), ["payment_card"]);
         assert!(rules_in("4111 1111 1111 1112").is_empty());
+    }
+
+    #[test]
+    fn unquoted_yaml_value_is_flagged() {
+        assert_eq!(rules_in("password: example123"), ["secret_assignment"]);
     }
 
     #[test]

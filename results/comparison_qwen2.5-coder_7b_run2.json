@@ -1,0 +1,41 @@
+{
+  "source": "live_qwen2.5-coder_7b_run2.json",
+  "method": "Saved responses only. Hold previous rejections with the host. Estimate task and payload or reference at four characters/token. Exclude previews, setup, tool envelope, review, retries and energy.",
+  "reference_min_tokens": 1000,
+  "reference_ids": [
+    "t31",
+    "t32"
+  ],
+  "rates": null,
+  "recorded_inline": {
+    "subtasks": 40,
+    "local": 23,
+    "output_tokens_avoided": 1891,
+    "handoff_tokens": 10980,
+    "net_output_tokens": -9089,
+    "net_positive_local": 13,
+    "est_net_cost": null
+  },
+  "newly_held": [
+    "t30",
+    "t36"
+  ],
+  "current_checks_inline": {
+    "subtasks": 40,
+    "local": 21,
+    "output_tokens_avoided": 1603,
+    "handoff_tokens": 10980,
+    "net_output_tokens": -9377,
+    "net_positive_local": 12,
+    "est_net_cost": null
+  },
+  "current_checks_refs": {
+    "subtasks": 40,
+    "local": 21,
+    "output_tokens_avoided": 1603,
+    "handoff_tokens": 832,
+    "net_output_tokens": 771,
+    "net_positive_local": 13,
+    "est_net_cost": null
+  }
+}

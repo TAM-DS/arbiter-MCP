@@ -7,3 +7,5 @@ arbiter.toml
 !eval/*.jsonl
 .venv/
 gate-rs/target/
+build/
+dist/
